@@ -1,0 +1,9 @@
+# Check out text files with LF endings on every platform, including Windows,
+# so the ignore sets, cookies and dashboard compiled into the binaries are the
+# same bytes everywhere.
+* text=auto eol=lf
+
+*.ps1 text eol=crlf
+*.ico binary
+*.jpg binary
+*.png binary

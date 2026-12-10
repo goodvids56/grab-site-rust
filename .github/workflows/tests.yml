@@ -47,11 +47,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@main
       - name: Install Rust
-        run: rustup toolchain install stable --profile minimal && rustup default stable
+        run: rustup toolchain install stable --profile minimal --component clippy && rustup default stable
+      - name: cargo clippy (Windows-only code)
+        # The lint job runs on Linux, so it never sees the code under cfg(windows).
+        if: runner.os == 'Windows'
+        run: cargo clippy --all-targets --locked -- -D warnings
       - name: Build
         run: cargo build --locked --all-targets
       - name: Unit and end-to-end tests

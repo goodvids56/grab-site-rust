@@ -129,11 +129,14 @@ pub fn patterns_for_ignore_set(name: &str) -> Result<Vec<String>, String> {
             assets::ignore_set_names().join(", ")
         )
     })?;
-    Ok(body
-        .trim_matches('\n')
-        .split('\n')
-        .map(String::from)
-        .collect())
+    Ok(pattern_lines(body).map(String::from).collect())
+}
+
+/// The lines of an ignore file. A line ends at "\n" or "\r\n", so files
+/// saved with Windows line endings work; other whitespace is kept, because
+/// it can be part of a pattern.
+pub fn pattern_lines(text: &str) -> impl Iterator<Item = &str> {
+    text.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l))
 }
 
 /// Expand {any_start_netloc} in pattern into one pattern per start host.
@@ -253,6 +256,12 @@ mod tests {
         assert!(c.is_match("http://example.com/js/js/js/x.js"));
         assert!(c.is_match("https://example.com/a?b=1&amp;amp;amp;c"));
         assert!(!c.is_match("https://example.com/about/"));
+    }
+
+    #[test]
+    fn pattern_lines_accept_windows_line_endings() {
+        let lines: Vec<&str> = pattern_lines("a\r\nb \n\r\nc").collect();
+        assert_eq!(lines, vec!["a", "b ", "", "c"]);
     }
 
     #[test]
