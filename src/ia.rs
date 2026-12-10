@@ -339,8 +339,11 @@ pub fn check_identifier(id: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The project page, recorded as every item's "scanner".
-pub const SCANNER: &str = "https://github.com/goodvids56/grab-site-rust";
+/// The project page and version, recorded as every item's "scanner".
+pub const SCANNER: &str = concat!(
+    "https://github.com/goodvids56/grab-site-rust ",
+    env!("CARGO_PKG_VERSION")
+);
 /// The collection new items go into unless --ia-collection is given.
 pub const DEFAULT_COLLECTION: &str = "opensource_media";
 pub const DEFAULT_ITEM: &str = "web-crawl-{domain}-{datetime}";
@@ -1068,7 +1071,10 @@ mod tests {
         assert_eq!(get(&defaults, "subject"), ["Web Crawl", "www.example.com"]);
         assert_eq!(
             get(&defaults, "scanner"),
-            ["https://github.com/goodvids56/grab-site-rust"]
+            [format!(
+                "https://github.com/goodvids56/grab-site-rust {}",
+                env!("CARGO_PKG_VERSION")
+            )]
         );
 
         let ia = crate::cli::IaArgs {

@@ -300,7 +300,7 @@ pub struct IaArgs {
 
     /// Set any other metadata field of a new item, as KEY:VALUE; repeat for
     /// several, or for several values of one key.  Replaces the default
-    /// value of the same key (such as scanner, which is grab-site's page).
+    /// value of the same key (such as scanner, which is grab-site's page and version).
     #[arg(long = "ia-meta", value_name = "KEY:VALUE", value_parser = ia_meta_arg)]
     pub meta: Vec<(String, String)>,
 

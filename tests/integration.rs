@@ -795,7 +795,10 @@ fn crawl_uploads_to_archive_org() {
     assert!(!puts[0].headers.contains_key("x-archive-meta03-subject"));
     assert_eq!(
         puts[0].headers["x-archive-meta-scanner"],
-        "https://github.com/goodvids56/grab-site-rust"
+        format!(
+            "https://github.com/goodvids56/grab-site-rust {}",
+            env!("CARGO_PKG_VERSION")
+        )
     );
     // Uploaded files were deleted and recorded.
     assert_eq!(std::fs::read_dir(&finished).unwrap().count(), 0);
@@ -999,7 +1002,10 @@ fn resume_uploads_segments_of_the_interrupted_run() {
     assert_eq!(h["x-archive-meta02-subject"], "127.0.0.1");
     assert_eq!(
         h["x-archive-meta-scanner"],
-        "https://github.com/goodvids56/grab-site-rust"
+        format!(
+            "https://github.com/goodvids56/grab-site-rust {}",
+            env!("CARGO_PKG_VERSION")
+        )
     );
     assert_eq!(h["x-archive-meta-date"], date);
     let names: Vec<String> = puts

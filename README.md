@@ -478,7 +478,7 @@ With no `--ia-*` options, a crawl of `https://www.example.com/` started at
 | description | `Web crawl of https://www.example.com/ on 2026-12-10 14:03:22` |
 | date | `2026-12-10` |
 | subject | `Web Crawl`, `www.example.com` |
-| scanner | `https://github.com/goodvids56/grab-site-rust` |
+| scanner | `https://github.com/goodvids56/grab-site-rust 4.0.0` (the running version) |
 
 The item is remembered in `DIR/ia_item`, so `--resume` keeps uploading into
 it.  An example with other settings:
