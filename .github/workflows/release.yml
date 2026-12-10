@@ -24,7 +24,7 @@ jobs:
           - os: macos-latest
             target: aarch64-apple-darwin
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@main
 
       - name: Install Rust
         run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }} && rustup default stable
@@ -40,6 +40,6 @@ jobs:
           tar czf "$name.tar.gz" "$name"
 
       - name: Attach artifacts to GitHub Release
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@master
         with:
           files: grab-site-*.tar.gz
