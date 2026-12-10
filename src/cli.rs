@@ -17,7 +17,7 @@ pub const DEFAULT_UA: &str =
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:103.0) Gecko/20100101 Firefox/103.0";
 
 /// Runs a crawl on one or more URLs.  For additional help, see
-/// https://github.com/ArchiveTeam/grab-site/blob/master/README.md#usage
+/// https://github.com/goodvids56/grab-site-rust/blob/master/README.md#usage
 #[derive(Parser, Debug, Clone)]
 #[command(name = "grab-site", version, about, long_about = None)]
 pub struct Args {

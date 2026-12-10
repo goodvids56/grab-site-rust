@@ -1,7 +1,7 @@
 grab-site
 =========
 
-[![Build status][travis-image]][travis-url]
+[![Tests][ci-image]][ci-url]
 
 grab-site is an easy preconfigured web crawler designed for backing up websites.
 Give grab-site a URL and it will recursively crawl the site and write
@@ -27,10 +27,10 @@ grab-site gives you
 The URL queue is kept on disk instead of in memory.  If you're really lucky,
 grab-site will manage to crawl a site with ~10M pages.
 
-![dashboard screenshot](https://raw.githubusercontent.com/ArchiveTeam/grab-site/master/images/dashboard.png)
+![dashboard screenshot](https://raw.githubusercontent.com/goodvids56/grab-site-rust/master/images/dashboard.png)
 
 Note: if you have any problems whatsoever installing or getting grab-site to run,
-please [file an issue](https://github.com/ArchiveTeam/grab-site/issues) - thank you!
+please [file an issue](https://github.com/goodvids56/grab-site-rust/issues) - thank you!
 
 grab-site 4 is written in Rust. It is three self-contained programs
 (`grab-site`, `gs-server` and `gs-dump-urls`) with no runtime dependencies:
@@ -71,7 +71,7 @@ Install a pre-built binary
 ---
 
 Download the archive for your platform (Linux x86_64 or aarch64, macOS on Apple
-silicon, Windows x86_64) from the [releases page](https://github.com/ArchiveTeam/grab-site/releases),
+silicon, Windows x86_64) from the [releases page](https://github.com/goodvids56/grab-site-rust/releases),
 then put the three programs on your `PATH`:
 
 ```
@@ -93,7 +93,7 @@ macOS, the Visual Studio C++ build tools on Windows, which rustup offers to
 install) for the bundled SQLite and LMDB. Then, as a **non-root** user:
 
 ```
-cargo install --locked --git https://github.com/ArchiveTeam/grab-site
+cargo install --locked --git https://github.com/goodvids56/grab-site-rust
 ```
 
 This puts `grab-site`, `gs-server` and `gs-dump-urls` in `~/.cargo/bin`
@@ -127,7 +127,7 @@ Run with Docker
 ---
 
 A prebuilt image is published to the GitHub Container Registry
-(`ghcr.io/archiveteam/grab-site`) from the `master` branch; version tags are
+(`ghcr.io/goodvids56/grab-site-rust`) from the `master` branch; version tags are
 published too.  It includes `grab-site`, `gs-server` and `gs-dump-urls`.
 
 Crawl output goes in the container's `/data` directory, so mount a host
@@ -137,7 +137,7 @@ write to it:
 ```
 mkdir -p crawls
 docker run --rm -u "$(id -u):$(id -g)" -v "$PWD/crawls:/data" \
-    ghcr.io/archiveteam/grab-site https://example.com/
+    ghcr.io/goodvids56/grab-site-rust https://example.com/
 ```
 
 The image's entrypoint is `grab-site`, so any `grab-site` option can follow the
@@ -149,10 +149,10 @@ crawls at it with `GRAB_SITE_HOST`:
 ```
 docker network create grab-site
 docker run -d --name gs-server --network grab-site -p 29000:29000 \
-    --entrypoint gs-server ghcr.io/archiveteam/grab-site
+    --entrypoint gs-server ghcr.io/goodvids56/grab-site-rust
 docker run --rm --network grab-site -e GRAB_SITE_HOST=gs-server \
     -u "$(id -u):$(id -g)" -v "$PWD/crawls:/data" \
-    ghcr.io/archiveteam/grab-site https://example.com/
+    ghcr.io/goodvids56/grab-site-rust https://example.com/
 ```
 
 Then open <http://127.0.0.1:29000/>.  `gs-server` listens on all interfaces
@@ -477,8 +477,8 @@ Automatically pausing grab-site processes when free disk is low
 If you automatically upload and remove finished .warc.gz files, you can still
 run into a situation where grab-site processes fill up your disk faster than
 your uploader process can handle.  To prevent this situation, you can customize
-and run [this script](https://github.com/ArchiveTeam/grab-site/blob/master/extra_docs/pause_resume_grab_sites.sh)
-([this one](https://github.com/ArchiveTeam/grab-site/blob/master/extra_docs/pause_resume_grab_sites.ps1)
+and run [this script](https://github.com/goodvids56/grab-site-rust/blob/master/extra_docs/pause_resume_grab_sites.sh)
+([this one](https://github.com/goodvids56/grab-site-rust/blob/master/extra_docs/pause_resume_grab_sites.ps1)
 on Windows), which will pause and resume grab-site processes as your free disk
 space crosses a threshold value.
 
@@ -501,6 +501,14 @@ dashboard's browser code is in `assets/dashboard/`.
 `dupespotter URL1 URL2` (built with the other programs, and not installed by
 default) shows how two pages differ after duplicate-page processing, which helps
 when tuning `src/dupespotter.rs`.
+
+To make a release, bump `version` in `Cargo.toml` (and run `cargo check` to update
+`Cargo.lock`), merge that to `master`, then open the repository's **Actions** tab,
+pick **Build and Release Binaries** and click **Run workflow**. That tags the
+commit `v` + the version, builds Linux, macOS and Windows binaries, publishes a
+GitHub Release with generated notes and the binaries attached, and builds the
+Docker image for the tag. Publishing a release by hand on GitHub also builds and
+attaches the binaries.
 
 
 
@@ -537,7 +545,7 @@ in various browsers.
 Help
 ---
 grab-site bugs and questions are welcome in
-[grab-site/issues](https://github.com/ArchiveTeam/grab-site/issues).
+[grab-site-rust/issues](https://github.com/goodvids56/grab-site-rust/issues).
 
 Terminal output in your bug report should be surrounded by triple backquotes, like this:
 
@@ -552,5 +560,5 @@ output
 Please report security bugs as regular bugs.
 
 
-[travis-image]: https://img.shields.io/travis/ArchiveTeam/grab-site.svg
-[travis-url]: https://travis-ci.org/ArchiveTeam/grab-site
+[ci-image]: https://github.com/goodvids56/grab-site-rust/actions/workflows/tests.yml/badge.svg
+[ci-url]: https://github.com/goodvids56/grab-site-rust/actions/workflows/tests.yml

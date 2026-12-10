@@ -1069,7 +1069,7 @@ async fn run_crawl_inner(cfg: CrawlConfig) -> anyhow::Result<i32> {
         (
             "software".to_string(),
             format!(
-                "grab-site/{} (+https://github.com/ArchiveTeam/grab-site)",
+                "grab-site/{} (+https://github.com/goodvids56/grab-site-rust)",
                 crate::VERSION
             ),
         ),

@@ -17,7 +17,7 @@ FROM debian:trixie-slim
 
 LABEL org.opencontainers.image.title="grab-site" \
       org.opencontainers.image.description="The archivist's web crawler: WARC output, dashboard for all crawls, dynamic ignore patterns" \
-      org.opencontainers.image.source="https://github.com/ArchiveTeam/grab-site" \
+      org.opencontainers.image.source="https://github.com/goodvids56/grab-site-rust" \
       org.opencontainers.image.licenses="MIT"
 
 RUN apt-get update \
