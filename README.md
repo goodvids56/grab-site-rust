@@ -44,7 +44,8 @@ of wpull; crawl directories made by grab-site 3 can still be resumed and inspect
 **Contents**
 
 - [Install a pre-built binary](#install-a-pre-built-binary)
-- [Build from source (Linux, macOS, WSL)](#build-from-source-linux-macos-wsl)
+- [Build from source (Linux, macOS, Windows)](#build-from-source-linux-macos-windows)
+- [Running on Windows](#running-on-windows)
 - [Run with Docker](#run-with-docker)
 - [Upgrade an existing install](#upgrade-an-existing-install)
 - [Upgrading from grab-site 3](#upgrading-from-grab-site-3)
@@ -70,7 +71,7 @@ Install a pre-built binary
 ---
 
 Download the archive for your platform (Linux x86_64 or aarch64, macOS on Apple
-silicon) from the [releases page](https://github.com/ArchiveTeam/grab-site/releases),
+silicon, Windows x86_64) from the [releases page](https://github.com/ArchiveTeam/grab-site/releases),
 then put the three programs on your `PATH`:
 
 ```
@@ -78,24 +79,48 @@ tar xzf grab-site-*.tar.gz
 cp grab-site-*/grab-site grab-site-*/gs-server grab-site-*/gs-dump-urls ~/.local/bin/
 ```
 
+On Windows, extract the `.zip` (in PowerShell: `Expand-Archive grab-site-*.zip`)
+and add the folder holding `grab-site.exe`, `gs-server.exe` and
+`gs-dump-urls.exe` to your `PATH`, or run them from that folder.
 
-Build from source (Linux, macOS, WSL)
+
+Build from source (Linux, macOS, Windows)
 ---
 
 Install Rust with [rustup](https://rustup.rs/) (Rust 1.85 or newer), and a C
 compiler (`build-essential` on Debian/Ubuntu, the Xcode command line tools on
-macOS) for the bundled SQLite and LMDB. Then, as a **non-root** user:
+macOS, the Visual Studio C++ build tools on Windows, which rustup offers to
+install) for the bundled SQLite and LMDB. Then, as a **non-root** user:
 
 ```
 cargo install --locked --git https://github.com/ArchiveTeam/grab-site
 ```
 
-This puts `grab-site`, `gs-server` and `gs-dump-urls` in `~/.cargo/bin`, which
-rustup adds to your `PATH`.
+This puts `grab-site`, `gs-server` and `gs-dump-urls` in `~/.cargo/bin`
+(`%USERPROFILE%\.cargo\bin` on Windows), which rustup adds to your `PATH`.
 
-On Windows, use WSL: grab-site relies on POSIX signals for stopping crawls, and
-the sample pause/resume script in `extra_docs/` is bash. Install Ubuntu from the
-Microsoft Store, then follow the steps above inside it.
+
+Running on Windows
+---
+
+grab-site runs natively on Windows 10 and later; WSL is not needed. Everything
+in this README works the same way, with these differences:
+
+- Set environment variables such as `GRAB_SITE_PORT` with
+  `$env:GRAB_SITE_PORT = "29001"` in PowerShell, or `set GRAB_SITE_PORT=29001`
+  in `cmd.exe`.
+- Ctrl+C stops a crawl after the current downloads, as on Linux. Ctrl+Break,
+  closing the console window, logging off or shutting down stops it
+  immediately, like SIGTERM; `--resume` fetches the interrupted URLs again.
+- To create the control files that `touch` creates elsewhere, use
+  `New-Item DIR\stop` in PowerShell, or `type nul > DIR\stop` in `cmd.exe`.
+  Control files such as `DIR\ignores` may be edited with any editor, including
+  Notepad; Windows line endings are fine.
+- The sample script for pausing crawls when the disk fills up is
+  [`extra_docs/pause_resume_grab_sites.ps1`](extra_docs/pause_resume_grab_sites.ps1).
+- Windows Defender and other virus scanners can slow a crawl down a lot while
+  they scan every WARC and database write. Consider excluding the folder you
+  crawl into.
 
 
 Run with Docker
@@ -403,7 +428,8 @@ be re-enabled for a crawl.
 Stopping a crawl
 ---
 You can `touch DIR/stop` or press ctrl-c, which will do the same.  You will
-have to wait for the current downloads to finish.
+have to wait for the current downloads to finish.  (On Windows, see
+[Running on Windows](#running-on-windows).)
 
 
 
@@ -451,9 +477,10 @@ Automatically pausing grab-site processes when free disk is low
 If you automatically upload and remove finished .warc.gz files, you can still
 run into a situation where grab-site processes fill up your disk faster than
 your uploader process can handle.  To prevent this situation, you can customize
-and run [this script](https://github.com/ArchiveTeam/grab-site/blob/master/extra_docs/pause_resume_grab_sites.sh),
-which will pause and resume grab-site processes as your free disk space
-crosses a threshold value.
+and run [this script](https://github.com/ArchiveTeam/grab-site/blob/master/extra_docs/pause_resume_grab_sites.sh)
+([this one](https://github.com/ArchiveTeam/grab-site/blob/master/extra_docs/pause_resume_grab_sites.ps1)
+on Windows), which will pause and resume grab-site processes as your free disk
+space crosses a threshold value.
 
 
 

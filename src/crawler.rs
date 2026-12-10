@@ -343,11 +343,7 @@ impl Crawl {
         }
         let text = std::fs::read_to_string(cf(self.dir(), "ignores"))
             .map_err(|e| format!("cannot read ignores: {e}"))?;
-        for p in text
-            .trim_matches('\n')
-            .split('\n')
-            .filter(|p| include_ignore_line(p))
-        {
+        for p in crate::ignores::pattern_lines(&text).filter(|p| include_ignore_line(p)) {
             ignores.extend(expand_pattern(p, &netlocs));
         }
         let patterns: Vec<String> = ignores.into_iter().collect();
@@ -1234,7 +1230,8 @@ async fn run_crawl_inner(cfg: CrawlConfig) -> anyhow::Result<i32> {
     }
     crawl.queue(&new_urls);
 
-    // Signals: ctrl-c stops after the in-progress downloads; SIGTERM stops now.
+    // Signals: ctrl-c stops after the in-progress downloads; SIGTERM (or, on
+    // Windows, ctrl-break and closing the console) stops now.
     let force = Arc::new(Notify::new());
     let forced = Arc::new(AtomicBool::new(false));
     {
@@ -1242,22 +1239,20 @@ async fn run_crawl_inner(cfg: CrawlConfig) -> anyhow::Result<i32> {
         let force = force.clone();
         let forced = forced.clone();
         tokio::spawn(async move {
-            use tokio::signal::unix::{SignalKind, signal};
-            let (Ok(mut int), Ok(mut term)) = (
-                signal(SignalKind::interrupt()),
-                signal(SignalKind::terminate()),
-            ) else {
+            let Ok(mut signals) = StopSignals::new() else {
                 return;
             };
-            loop {
-                tokio::select! {
-                    _ = int.recv() => {
-                        log::info!("SIGINT received; stopping after in-progress downloads");
-                        print_to_terminal("\n^C detected, creating 'stop' file, please wait for exit...");
+            while let Some(request) = signals.recv().await {
+                match request {
+                    StopRequest::Graceful(name) => {
+                        log::info!("{name} received; stopping after in-progress downloads");
+                        print_to_terminal(
+                            "\n^C detected, creating 'stop' file, please wait for exit...",
+                        );
                         let _ = std::fs::write(cf(&dir, "stop"), b"");
                     }
-                    _ = term.recv() => {
-                        log::warn!("SIGTERM received; stopping now");
+                    StopRequest::Now(name) => {
+                        log::warn!("{name} received; stopping now");
                         forced.store(true, Ordering::SeqCst);
                         force.notify_one();
                     }
@@ -1333,6 +1328,75 @@ async fn run_crawl_inner(cfg: CrawlConfig) -> anyhow::Result<i32> {
     }
     sender.abort();
     Ok(code)
+}
+
+/// What a signal asks the crawl to do, with the signal's name for the log.
+enum StopRequest {
+    /// Stop after the in-progress downloads, as if DIR/stop had been created.
+    Graceful(&'static str),
+    /// Stop now; in-progress URLs are fetched again by --resume.
+    Now(&'static str),
+}
+
+/// The signals that stop a crawl: SIGINT and SIGTERM.
+#[cfg(unix)]
+struct StopSignals {
+    interrupt: tokio::signal::unix::Signal,
+    terminate: tokio::signal::unix::Signal,
+}
+
+#[cfg(unix)]
+impl StopSignals {
+    fn new() -> std::io::Result<StopSignals> {
+        use tokio::signal::unix::{SignalKind, signal};
+        Ok(StopSignals {
+            interrupt: signal(SignalKind::interrupt())?,
+            terminate: signal(SignalKind::terminate())?,
+        })
+    }
+
+    async fn recv(&mut self) -> Option<StopRequest> {
+        tokio::select! {
+            r = self.interrupt.recv() => r.map(|()| StopRequest::Graceful("SIGINT")),
+            r = self.terminate.recv() => r.map(|()| StopRequest::Now("SIGTERM")),
+        }
+    }
+}
+
+/// The console events that stop a crawl: ctrl-c stops gracefully, like
+/// SIGINT; ctrl-break, closing the console window, logging off and shutting
+/// down stop now, like SIGTERM.
+#[cfg(windows)]
+struct StopSignals {
+    ctrl_c: tokio::signal::windows::CtrlC,
+    ctrl_break: tokio::signal::windows::CtrlBreak,
+    ctrl_close: tokio::signal::windows::CtrlClose,
+    ctrl_logoff: tokio::signal::windows::CtrlLogoff,
+    ctrl_shutdown: tokio::signal::windows::CtrlShutdown,
+}
+
+#[cfg(windows)]
+impl StopSignals {
+    fn new() -> std::io::Result<StopSignals> {
+        use tokio::signal::windows;
+        Ok(StopSignals {
+            ctrl_c: windows::ctrl_c()?,
+            ctrl_break: windows::ctrl_break()?,
+            ctrl_close: windows::ctrl_close()?,
+            ctrl_logoff: windows::ctrl_logoff()?,
+            ctrl_shutdown: windows::ctrl_shutdown()?,
+        })
+    }
+
+    async fn recv(&mut self) -> Option<StopRequest> {
+        tokio::select! {
+            r = self.ctrl_c.recv() => r.map(|()| StopRequest::Graceful("Ctrl+C")),
+            r = self.ctrl_break.recv() => r.map(|()| StopRequest::Now("Ctrl+Break")),
+            r = self.ctrl_close.recv() => r.map(|()| StopRequest::Now("Console close")),
+            r = self.ctrl_logoff.recv() => r.map(|()| StopRequest::Now("Logoff")),
+            r = self.ctrl_shutdown.recv() => r.map(|()| StopRequest::Now("Shutdown")),
+        }
+    }
 }
 
 #[cfg(test)]

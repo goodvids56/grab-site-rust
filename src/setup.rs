@@ -212,6 +212,22 @@ fn absolute(path: &str) -> PathBuf {
     out
 }
 
+/// A file:// URL naming an absolute path. On Windows the path's backslashes
+/// become slashes: `C:\list.txt` is `file:///C:/list.txt`, and the UNC path
+/// `\\host\share\list.txt` is `file://host/share/list.txt`.
+fn file_url(path: &Path) -> String {
+    let path = path.display().to_string();
+    if cfg!(windows) {
+        let path = path.replace('\\', "/");
+        match path.strip_prefix("//") {
+            Some(unc) => format!("file://{unc}"),
+            None => format!("file:///{path}"),
+        }
+    } else {
+        format!("file://{path}")
+    }
+}
+
 async fn download_input_file(url: &str, dest: &Path) -> Result<(), Fatal> {
     log::info!("Downloading input file from {url}");
     let client = crate::http::HttpClient::new(crate::http::HttpOptions {
@@ -360,10 +376,7 @@ async fn run(mut args: Args, explicit: Explicit) -> Result<i32, Fatal> {
         } else if input_is_remote {
             input_file.clone().unwrap()
         } else {
-            format!(
-                "file://{}",
-                absolute(input_file.as_deref().unwrap()).display()
-            )
+            file_url(&absolute(input_file.as_deref().unwrap()))
         };
         let id = args.id.clone().unwrap_or_else(|| {
             let mut bytes = [0u8; 16];
@@ -543,6 +556,30 @@ mod tests {
     #[test]
     fn absolute_paths() {
         assert!(absolute("rel/../x").ends_with("x"));
+        assert!(absolute("rel/../x").is_absolute());
+        #[cfg(unix)]
         assert_eq!(absolute("/a/./b/../c"), PathBuf::from("/a/c"));
+        #[cfg(windows)]
+        {
+            assert_eq!(absolute(r"C:\a\.\b\..\c"), PathBuf::from(r"C:\a\c"));
+            assert_eq!(absolute("C:/a/b/../c"), PathBuf::from(r"C:\a\c"));
+        }
+    }
+
+    #[test]
+    fn file_urls() {
+        #[cfg(unix)]
+        assert_eq!(file_url(Path::new("/tmp/list")), "file:///tmp/list");
+        #[cfg(windows)]
+        {
+            assert_eq!(
+                file_url(Path::new(r"C:\Users\me\list.txt")),
+                "file:///C:/Users/me/list.txt"
+            );
+            assert_eq!(
+                file_url(Path::new(r"\\host\share\list.txt")),
+                "file://host/share/list.txt"
+            );
+        }
     }
 }
