@@ -30,9 +30,12 @@ by fetch latency, so more concurrency still helps.
 
 | | grab-site 3 | grab-site 4 | |
 |---|---:|---:|---|
-| Wall time | (pending) | 15.9 s | |
-| CPU time | (pending) | 28.1 s | |
-| Peak memory (RSS) | (pending) | 52 MB | |
+| Wall time | 470 s (7 min 50 s) | 15.9 s | **30× faster** |
+| CPU time | 464 s | 28.1 s | **16× less** |
+| Peak memory (RSS) | 108 MB | 52 MB | **2.1× less** |
+
+Both crawled all 50,205 URLs. Both keep their queue on disk, so memory grows
+slowly with the size of a crawl: grab-site 4 went from 44 MB to 52 MB.
 
 ### Same results
 
