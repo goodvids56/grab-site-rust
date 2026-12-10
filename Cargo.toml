@@ -1,6 +1,6 @@
 [package]
 name = "grab-site"
-version = "4.0.0"
+version = "4.0.5"
 edition = "2024"
 rust-version = "1.85"
 description = "The archivist's web crawler: WARC output, dashboard for all crawls, dynamic ignore patterns"

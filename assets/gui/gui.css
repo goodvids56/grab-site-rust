@@ -1,0 +1,254 @@
+/* The grab-site --gui page. It loads the dashboard's dashboard.css first, for
+ * its colors, toolbar, buttons, crawl cards and log windows; this file adds
+ * only what the dashboard has no need for: forms and the crawl controls. */
+
+.muted {
+	color: var(--text-muted);
+}
+
+[hidden] {
+	display: none !important;
+}
+
+code {
+	font-family: var(--font-mono);
+	font-size: 12px;
+}
+
+/* ---- Toolbar ---- */
+
+.where {
+	flex: 1 1 300px;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.actions {
+	align-items: center;
+}
+
+.dashboard-state {
+	margin-right: 4px;
+}
+
+a.btn {
+	display: inline-block;
+	text-decoration: none;
+}
+
+.btn.primary {
+	background-color: var(--accent);
+	border-color: var(--accent);
+	color: var(--accent-text);
+}
+
+.btn.danger:hover {
+	border-color: var(--fatal);
+	color: var(--fatal);
+}
+
+.btn:disabled {
+	opacity: 0.6;
+	cursor: progress;
+}
+
+.banner {
+	margin-bottom: 12px;
+	padding: 8px 14px;
+	border: 1px solid var(--fatal);
+	border-left-width: 4px;
+	border-radius: 12px;
+	background-color: var(--line-error-bg);
+}
+
+/* ---- Forms, in cards like the crawl cards ---- */
+
+.panel h2 {
+	margin: 0;
+}
+
+.panel .job-header {
+	margin-bottom: 10px;
+}
+
+form,
+details.controls[open],
+#ia-login[open] {
+	display: grid;
+	gap: 10px;
+}
+
+#ia-login {
+	margin-bottom: 12px;
+}
+
+.note {
+	margin: 0;
+	color: var(--text-muted);
+}
+
+.row {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+	gap: 10px 12px;
+}
+
+.field {
+	display: grid;
+	gap: 4px;
+	min-width: 0;
+
+	& > span {
+		font-weight: 600;
+	}
+
+	& small {
+		font-weight: 400;
+		color: var(--text-muted);
+	}
+}
+
+small {
+	color: var(--text-muted);
+}
+
+/* Like the dashboard's filter box. */
+input[type="text"],
+input[type="email"],
+input[type="password"],
+input[type="number"],
+textarea {
+	width: 100%;
+	font: inherit;
+	font-size: 14px;
+	padding: 6px 10px;
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	background-color: var(--surface);
+	color: var(--text);
+
+	&::placeholder {
+		color: color-mix(in oklab, var(--text-muted) 70%, transparent);
+	}
+}
+
+textarea {
+	font-family: var(--font-mono);
+	font-size: 12px;
+	line-height: 1.5;
+	resize: vertical;
+}
+
+input[type="checkbox"] {
+	accent-color: var(--accent);
+}
+
+fieldset.checks {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+	gap: 4px 16px;
+	margin: 0;
+	padding: 8px 12px 10px;
+	border: 1px solid var(--border);
+	border-radius: 8px;
+
+	& legend {
+		padding: 0 4px;
+		font-weight: 600;
+	}
+}
+
+.igsets {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 14px;
+	grid-column: 1 / -1;
+}
+
+details > summary {
+	cursor: pointer;
+	font-weight: 600;
+}
+
+details.more[open] {
+	display: grid;
+	gap: 10px;
+}
+
+.buttons {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.buttons.end {
+	align-self: end;
+}
+
+.error {
+	margin: 0;
+	padding: 6px 10px;
+	border-radius: 8px;
+	background-color: var(--line-error-bg);
+	font-family: var(--font-mono);
+	font-size: 12px;
+	white-space: pre-wrap;
+}
+
+.warn {
+	color: var(--fatal) !important;
+}
+
+/* The command a form stands for, in a one-line log window. */
+.log-window.command-preview {
+	height: auto;
+	margin-top: 0;
+	overflow: auto;
+
+	& .line {
+		padding: 4px 8px;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+
+		&:hover {
+			text-decoration: none;
+		}
+	}
+}
+
+/* ---- Crawl cards ---- */
+
+.none-yet {
+	margin: 4px 0 12px;
+}
+
+.job-card .job-info .job-url {
+	margin-right: 6px;
+}
+
+.job-tools {
+	display: flex;
+	flex: none;
+	align-items: center;
+	gap: 6px;
+}
+
+.job-facts {
+	margin-top: 4px;
+	color: var(--text-muted);
+	overflow-wrap: anywhere;
+}
+
+.job-card .job-error {
+	margin-top: 8px;
+}
+
+.job-card details.controls {
+	margin-top: 8px;
+}
+
+.job-card .log-window .line:hover {
+	text-decoration: none;
+}

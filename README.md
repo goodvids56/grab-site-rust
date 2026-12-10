@@ -53,6 +53,7 @@ of wpull; crawl directories made by grab-site 3 can still be resumed and inspect
   - [`grab-site` options, ordered by importance](#grab-site-options-ordered-by-importance)
   - [Warnings](#warnings)
   - [Tips for specific websites](#tips-for-specific-websites)
+- [Starting crawls from a web page (`--gui`)](#starting-crawls-from-a-web-page---gui)
 - [Uploading to archive.org](#uploading-to-archiveorg)
 - [Changing ignores during the crawl](#changing-ignores-during-the-crawl)
 - [Inspecting the URL queue](#inspecting-the-url-queue)
@@ -119,6 +120,9 @@ in this README works the same way, with these differences:
   Notepad; Windows line endings are fine.
 - The sample script for pausing crawls when the disk fills up is
   [`extra_docs/pause_resume_grab_sites.ps1`](extra_docs/pause_resume_grab_sites.ps1).
+- `grab-site --gui` gives you a page in your browser for starting and
+  stopping crawls, if you'd rather not use PowerShell; see
+  [Starting crawls from a web page](#starting-crawls-from-a-web-page---gui).
 - Windows Defender and other virus scanners can slow a crawl down a lot while
   they scan every WARC and database write. Consider excluding the folder you
   crawl into.
@@ -381,6 +385,57 @@ query can return more.
 
 
 
+Starting crawls from a web page (`--gui`)
+---
+
+If you'd rather not use the command line, run
+
+```
+grab-site --gui
+```
+
+and grab-site opens a page in your web browser, in the dashboard's style,
+where you can:
+
+*	start crawls by filling in a form (start URLs or an input file, concurrency,
+	delay, ignore sets, `--1` and the other options), and see the
+	equivalent command line as you type;
+*	watch each crawl's output, and stop it after its current downloads
+	(like ctrl-c) or kill it right away;
+*	change a running crawl's ignores, delay and concurrency (the
+	[control files](#changing-ignores-during-the-crawl) in its directory);
+*	resume a stopped, killed or failed crawl, or any crawl directory with
+	`--resume`;
+*	[upload to archive.org](#uploading-to-archiveorg): log in once (the keys
+	are saved where `gs-ia-upload login` saves them), choose the item, its
+	collections, title, description and subjects, and either upload while
+	crawling or upload a finished crawl with its Upload button (which runs
+	`grab-site --upload-only`), or with Upload and delete, which deletes each
+	file from the disk once archive.org has it;
+*	start `gs-server` if the dashboard isn't running yet, and open it.
+
+![the grab-site --gui form](https://raw.githubusercontent.com/goodvids56/grab-site-rust/master/images/gui.png)
+
+![crawls and an upload in grab-site --gui](https://raw.githubusercontent.com/goodvids56/grab-site-rust/master/images/gui-crawls.png)
+
+Crawls run in the directory you started `grab-site --gui` in, as separate
+`grab-site` processes, each in the directory grab-site would have chosen (or
+the one you give).  Keep `grab-site --gui` running while you use the page.
+Press ctrl-c to quit: running crawls are stopped after their current downloads
+first (press ctrl-c again to quit right away), and a `gs-server` started from
+the page is stopped too.
+
+The page is served on `127.0.0.1` only, at an address with a secret token that
+`grab-site --gui` prints, such as `http://127.0.0.1:45533/#token=...`; other
+web sites and other users' browsers cannot start crawls through it.  Options:
+
+*	`--gui-port=PORT`: listen on this port instead of any free one.
+
+*	`--no-browser`: only print the address; open it yourself, for example
+	when grab-site runs on another machine reached over `ssh -L`.
+
+
+
 Uploading to archive.org
 ---
 
@@ -400,6 +455,30 @@ after network errors and archive.org's "slow down" answers.  Uploaded files are
 listed in `DIR/ia_uploaded`.  If uploads were interrupted, `grab-site --resume
 --upload-to-ia` (with the same `--ia-*` options) uploads the WARCs that were
 missed, and `gs-ia-upload upload` can upload any file by hand.
+
+To upload a crawl that is over, whether it ran without `--upload-to-ia` or
+some of its uploads failed, use `--upload-only` with its directory:
+
+```
+grab-site --upload-only --dir=DIR --ia-item=my-crawl
+```
+
+This uploads the WARCs, the meta WARC and the CDX that are not listed in
+`DIR/ia_uploaded` (choose with `--ia-files`), into `--ia-item`, or else the
+item the crawl uploaded into, or else the default item; the other `--ia-*`
+options work as with `--upload-to-ia`.  Run it again to retry files that
+failed.  Add `--finished-warc-dir` if the crawl moved its WARCs there.  A crawl
+that was interrupted must be finished with `--resume` first.
+
+To free the disk space as you go, add `--ia-delete-after-upload`: each WARC,
+meta WARC and CDX is deleted as soon as archive.org has it, both while
+crawling with `--upload-to-ia` and with `--upload-only`.  A file whose upload
+fails is kept, and the rest of the crawl directory (the URL queue, logs and
+control files) is never deleted:
+
+```
+grab-site --upload-only --dir=DIR --ia-delete-after-upload
+```
 
 ### Logging in
 
@@ -478,7 +557,7 @@ With no `--ia-*` options, a crawl of `https://www.example.com/` started at
 | description | `Web crawl of https://www.example.com/ on 2026-12-10 14:03:22` |
 | date | `2026-12-10` |
 | subject | `Web Crawl`, `www.example.com` |
-| scanner | `https://github.com/goodvids56/grab-site-rust 4.0.0` (the running version) |
+| scanner | `https://github.com/goodvids56/grab-site-rust 4.0.5` (the running version) |
 
 The item is remembered in `DIR/ia_item`, so `--resume` keeps uploading into
 it.  An example with other settings:

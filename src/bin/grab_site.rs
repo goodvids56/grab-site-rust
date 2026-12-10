@@ -9,7 +9,11 @@ fn main() {
         .enable_all()
         .build()
         .expect("tokio runtime");
-    let code = runtime.block_on(grabsite::setup::main(args, explicit));
+    let code = if args.gui {
+        runtime.block_on(grabsite::gui::run(&args))
+    } else {
+        runtime.block_on(grabsite::setup::main(args, explicit))
+    };
     runtime.shutdown_timeout(std::time::Duration::from_secs(1));
     std::process::exit(code);
 }

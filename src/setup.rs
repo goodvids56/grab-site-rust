@@ -191,7 +191,7 @@ pub fn warc_name(claim_start_url: &str, ymd: &str, id: &str) -> String {
     format!("{}-{ymd}-{id8}", cleaned.trim_start_matches('-'))
 }
 
-fn absolute(path: &str) -> PathBuf {
+pub(crate) fn absolute(path: &str) -> PathBuf {
     let p = Path::new(path);
     let joined = if p.is_absolute() {
         p.to_path_buf()
@@ -215,7 +215,7 @@ fn absolute(path: &str) -> PathBuf {
 /// A file:// URL naming an absolute path. On Windows the path's backslashes
 /// become slashes: `C:\list.txt` is `file:///C:/list.txt`, and the UNC path
 /// `\\host\share\list.txt` is `file://host/share/list.txt`.
-fn file_url(path: &Path) -> String {
+pub(crate) fn file_url(path: &Path) -> String {
     let path = path.display().to_string();
     if cfg!(windows) {
         let path = path.replace('\\', "/");
@@ -288,7 +288,132 @@ pub async fn main(args: Args, explicit: Explicit) -> i32 {
     }
 }
 
+/// The files of the crawl named warc_name in dirs that are not in uploaded,
+/// in upload order: the WARC segments, the meta WARC, then the CDX.
+pub fn crawl_files_to_upload(
+    dirs: &[&Path],
+    warc_name: &str,
+    uploaded: &[String],
+    files: crate::cli::IaFiles,
+) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    if files.warc {
+        out.extend(crate::crawler::unuploaded_segments(
+            dirs, warc_name, uploaded,
+        ));
+    }
+    let mut named = |names: &[String]| {
+        let found = dirs.iter().flat_map(|d| names.iter().map(|n| d.join(n)));
+        for path in found {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            if path.is_file() && !uploaded.iter().any(|u| *u == name) {
+                out.push(path);
+                return;
+            }
+        }
+    };
+    if files.meta {
+        named(&[
+            format!("{warc_name}-meta.warc.gz"),
+            format!("{warc_name}-meta.warc"),
+        ]);
+    }
+    if files.cdx {
+        named(&[format!("{warc_name}.cdx")]);
+    }
+    out
+}
+
+/// grab-site --upload-only: upload a finished crawl's files to archive.org.
+async fn upload_only(args: &Args) -> Result<i32, Fatal> {
+    let Some(dir) = &args.dir else {
+        fatal!("--upload-only requires --dir; see --help")
+    };
+    let dir = absolute(dir);
+    let state = load_resume_state(&dir)
+        .map_err(|Fatal(msg)| Fatal(msg.replacen("--resume", "--upload-only", 1)))?;
+    let finished_dir = args.finished_warc_dir.as_deref().map(absolute);
+    let dirs: Vec<&Path> = std::iter::once(dir.as_path())
+        .chain(finished_dir.as_deref())
+        .collect();
+    for d in &dirs {
+        let unfinished = std::fs::read_dir(d)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .any(|e| {
+                let name = e.file_name().to_string_lossy().into_owned();
+                name.starts_with(&state.warc_name) && name.ends_with(crate::warc::JOURNAL_SUFFIX)
+            });
+        if unfinished {
+            fatal!(
+                "{} has an unfinished WARC; let the crawl finish, or finish it with --resume, before uploading",
+                d.display()
+            );
+        }
+    }
+    let started = std::fs::metadata(dir.join("start_url"))
+        .and_then(|m| m.modified())
+        .map(chrono::DateTime::<chrono::Utc>::from)
+        .unwrap_or_else(|_| chrono::Utc::now());
+    let vars = crate::ia::ItemVars {
+        url: state.start_url,
+        started,
+        id: state.id,
+        warc_name: state.warc_name.clone(),
+    };
+    let remembered = read_text(&dir, crate::ia::ITEM_FILE)
+        .ok()
+        .map(|t| t.trim().to_string())
+        .filter(|t| crate::ia::check_identifier(t).is_ok());
+    let item = match (&args.ia.item, &remembered) {
+        (Some(template), _) => crate::ia::item_identifier(Some(template), &vars)
+            .map_err(|e| Fatal(format!("--ia-item: {e}")))?,
+        (None, Some(item)) => item.clone(),
+        (None, None) => crate::ia::default_identifier(&vars),
+    };
+    let record = dir.join(crate::ia::UPLOADED_FILE);
+    let uploaded = crate::ia::read_uploaded(&record);
+    let files = crawl_files_to_upload(&dirs, &state.warc_name, &uploaded, args.ia_files);
+    if files.is_empty() {
+        log::info!(
+            "Nothing to upload: {} has no files that were not uploaded already",
+            dir.display()
+        );
+        return Ok(0);
+    }
+    let meta = crate::ia::item_metadata(&args.ia, &vars).map_err(Fatal)?;
+    let creds = crate::ia::resolve_credentials(args.ia.config.as_deref().map(Path::new))
+        .await
+        .map_err(|e| Fatal(format!("--upload-only: {e}")))?;
+    let options = crate::ia::upload_options(&args.ia, item.clone(), meta);
+    let uploader = crate::ia::Uploader::new(creds, options).map_err(Fatal)?;
+    let details = uploader.details_url();
+    // Later uploads of this crawl (and --resume --upload-to-ia) use the same item.
+    if remembered.is_none() {
+        write_text(&dir, crate::ia::ITEM_FILE, &format!("{item}\n"))?;
+    }
+    log::info!("Uploading {} file(s) to {details}", files.len());
+    let queue = crate::ia::UploadQueue::start(std::sync::Arc::new(uploader), Some(record), false);
+    for path in files {
+        let _ = queue.sender().send(path);
+    }
+    let failed = queue.finish().await;
+    if !failed.is_empty() {
+        log::error!(
+            "{} file(s) were not uploaded; run --upload-only again to retry them",
+            failed.len()
+        );
+        return Ok(1);
+    }
+    log::info!("Done: {details}");
+    Ok(0)
+}
+
 async fn run(mut args: Args, explicit: Explicit) -> Result<i32, Fatal> {
+    if args.upload_only {
+        return upload_only(&args).await;
+    }
     // Check GRAB_SITE_PORT and other values before anything is created, so a
     // bad value doesn't leave a half-made DIR behind.
     let ports = crate::parse_ports(&crate::grab_site_port_env()).map_err(Fatal)?;
@@ -612,6 +737,56 @@ mod tests {
         let (args, explicit) = crate::cli::parse_from(["grab-site", "--igsets", "forums"]).unwrap();
         apply_resume_overrides(d, &explicit, &args).unwrap();
         assert_eq!(read_text(d, "igsets").unwrap(), "global,forums");
+    }
+
+    #[test]
+    fn crawl_files_to_upload_skips_uploaded_files_and_keeps_order() {
+        let a = tempfile::tempdir().unwrap();
+        let b = tempfile::tempdir().unwrap();
+        for name in [
+            "c-00000.warc.gz",
+            "c-00001.warc.gz",
+            "c.cdx",
+            "other-00000.warc.gz",
+        ] {
+            write_text(a.path(), name, "").unwrap();
+        }
+        for name in ["c-00002.warc.gz", "c-meta.warc.gz"] {
+            write_text(b.path(), name, "").unwrap();
+        }
+        let all = crate::cli::IaFiles {
+            warc: true,
+            meta: true,
+            cdx: true,
+        };
+        let dirs = [a.path(), b.path()];
+        let names = |files: Vec<PathBuf>| -> Vec<String> {
+            files
+                .iter()
+                .map(|p| p.file_name().unwrap().to_string_lossy().into_owned())
+                .collect()
+        };
+        let uploaded = vec!["c-00000.warc.gz".to_string()];
+        assert_eq!(
+            names(crawl_files_to_upload(&dirs, "c", &uploaded, all)),
+            [
+                "c-00001.warc.gz",
+                "c-00002.warc.gz",
+                "c-meta.warc.gz",
+                "c.cdx"
+            ]
+        );
+        let only_cdx = crate::cli::IaFiles {
+            warc: false,
+            meta: false,
+            ..all
+        };
+        assert_eq!(
+            names(crawl_files_to_upload(&dirs, "c", &[], only_cdx)),
+            ["c.cdx"]
+        );
+        let uploaded = vec!["c.cdx".to_string()];
+        assert!(crawl_files_to_upload(&dirs, "c", &uploaded, only_cdx).is_empty());
     }
 
     #[test]

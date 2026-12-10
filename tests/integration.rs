@@ -1050,3 +1050,437 @@ fn resume_uploads_segments_of_the_interrupted_run() {
             .all(|p| p.path.starts_with("/remembered-item/"))
     );
 }
+
+/// A running `grab-site --gui`, killed when dropped.
+struct GuiProcess {
+    child: std::process::Child,
+    base: String,
+    token: String,
+    rt: tokio::runtime::Runtime,
+}
+
+impl Drop for GuiProcess {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+impl GuiProcess {
+    fn start(cwd: &Path, dashboard_port: u16) -> GuiProcess {
+        GuiProcess::start_with(Command::new(GRAB_SITE), cwd, dashboard_port)
+    }
+
+    fn start_with(mut command: Command, cwd: &Path, dashboard_port: u16) -> GuiProcess {
+        let mut child = command
+            .args(["--gui", "--no-browser"])
+            .current_dir(cwd)
+            .env("GRAB_SITE_PORT", dashboard_port.to_string())
+            .env("GRAB_SITE_HOST", "127.0.0.1")
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        let mut stdout = std::io::BufReader::new(child.stdout.take().unwrap());
+        let mut first = String::new();
+        std::io::BufRead::read_line(&mut stdout, &mut first).unwrap();
+        // Keep reading, so the GUI never blocks on a full pipe.
+        std::thread::spawn(move || std::io::copy(&mut stdout, &mut std::io::sink()));
+        let url = first
+            .trim()
+            .strip_prefix("grab-site GUI: ")
+            .unwrap_or_else(|| panic!("unexpected first line {first:?}"));
+        let (base, token) = url.split_once("/#token=").unwrap();
+        GuiProcess {
+            child,
+            base: base.to_string(),
+            token: token.to_string(),
+            rt: tokio::runtime::Runtime::new().unwrap(),
+        }
+    }
+
+    /// Call the API; returns the status and the JSON body.
+    fn call(
+        &self,
+        method: &str,
+        path: &str,
+        token: Option<&str>,
+        body: Option<serde_json::Value>,
+    ) -> (u16, serde_json::Value) {
+        self.rt.block_on(async {
+            let client = reqwest::Client::new();
+            let mut req = client.request(method.parse().unwrap(), format!("{}{path}", self.base));
+            if let Some(t) = token {
+                req = req.header("X-Grab-Site-Token", t);
+            }
+            if let Some(b) = body {
+                req = req.json(&b);
+            }
+            let res = req.send().await.unwrap();
+            let status = res.status().as_u16();
+            let text = res.text().await.unwrap();
+            (
+                status,
+                serde_json::from_str(&text).unwrap_or(serde_json::Value::String(text)),
+            )
+        })
+    }
+
+    fn api(&self, method: &str, path: &str, body: Option<serde_json::Value>) -> serde_json::Value {
+        let (status, value) = self.call(method, path, Some(&self.token.clone()), body);
+        assert_eq!(status, 200, "{method} {path}: {value}");
+        value
+    }
+
+    fn job(&self, n: u64) -> serde_json::Value {
+        self.api("GET", "/api/jobs", None)["jobs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|j| j["n"] == n)
+            .cloned()
+            .unwrap_or_else(|| panic!("no job {n}"))
+    }
+
+    fn wait_until_ended(&self, n: u64) -> serde_json::Value {
+        let mut job = serde_json::Value::Null;
+        wait_for(&format!("crawl {n} to end"), || {
+            job = self.job(n);
+            !matches!(job["state"].as_str(), Some("running" | "stopping"))
+        });
+        job
+    }
+
+    fn log_text(&self, n: u64) -> String {
+        self.api("GET", &format!("/api/jobs/{n}/log"), None)["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|l| l[2].as_str().unwrap().to_string() + "\n")
+            .collect()
+    }
+}
+
+#[test]
+fn gui_starts_stops_and_resumes_crawls() {
+    let (site, hits) = start_site(30);
+    let work = tempfile::tempdir().unwrap();
+    let gui = GuiProcess::start(work.path(), free_port());
+
+    // The page is public; the API needs the token.
+    let (status, page) = gui.call("GET", "/", None, None);
+    assert_eq!(status, 200);
+    assert!(page.as_str().unwrap().contains("New crawl"));
+    assert_eq!(gui.call("GET", "/api/jobs", None, None).0, 403);
+    assert_eq!(gui.call("GET", "/api/jobs", Some("wrong"), None).0, 403);
+    let info = gui.api("GET", "/api/info", None);
+    assert_eq!(info["version"], env!("CARGO_PKG_VERSION"));
+    assert!(
+        info["ignore_sets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|s| s == "forums")
+    );
+
+    // A bad command line is refused before anything starts.
+    let (status, err) = gui.call(
+        "POST",
+        "/api/start",
+        Some(&gui.token.clone()),
+        Some(serde_json::json!({"options": ["--concurrency=0"], "urls": [site]})),
+    );
+    assert_eq!(status, 400, "{err}");
+
+    // A crawl in the directory grab-site would choose.
+    let n = gui.api(
+        "POST",
+        "/api/start",
+        Some(serde_json::json!({
+            "options": ["--1", "--no-sitemaps"],
+            "urls": [format!("{site}page2.html")],
+            "extra": "--no-video",
+        })),
+    )["n"]
+        .as_u64()
+        .unwrap();
+    let job = gui.wait_until_ended(n);
+    assert_eq!(job["state"], "finished", "{}", gui.log_text(n));
+    let dir = PathBuf::from(job["dir"].as_str().unwrap());
+    // Compare real paths: on macOS the temporary directory is behind a symlink.
+    let real = |p: &Path| std::fs::canonicalize(p).unwrap();
+    assert!(real(&dir).starts_with(real(work.path())), "{dir:?}");
+    assert!(warc_text(&dir).contains("second page"));
+    assert!(gui.log_text(n).contains("Finished grab"));
+    let command = job["command"].as_str().unwrap();
+    assert!(
+        command.contains("--no-video") && command.contains("--id="),
+        "{command}"
+    );
+
+    // Control files can be changed; bad values are refused.
+    gui.api(
+        "POST",
+        &format!("/api/jobs/{n}/controls"),
+        Some(serde_json::json!({"delay": "5-10", "ignores": "foo\nbar"})),
+    );
+    assert_eq!(std::fs::read_to_string(dir.join("delay")).unwrap(), "5-10");
+    assert_eq!(
+        std::fs::read_to_string(dir.join("ignores")).unwrap(),
+        "foo\nbar\n"
+    );
+    assert_eq!(
+        gui.api("GET", &format!("/api/jobs/{n}/controls"), None)["delay"],
+        "5-10"
+    );
+    let (status, _) = gui.call(
+        "POST",
+        &format!("/api/jobs/{n}/controls"),
+        Some(&gui.token.clone()),
+        Some(serde_json::json!({"concurrency": "0"})),
+    );
+    assert_eq!(status, 400);
+    gui.api("POST", &format!("/api/jobs/{n}/dismiss"), None);
+    assert!(
+        gui.api("GET", "/api/jobs", None)["jobs"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+
+    // Stop a crawl partway, then resume it from the page.
+    let n = gui.api(
+        "POST",
+        "/api/start",
+        Some(serde_json::json!({
+            "options": ["--concurrency=1", "--delay=50", "--no-sitemaps", "--dir=many"],
+            "urls": [format!("{site}many/0")],
+        })),
+    )["n"]
+        .as_u64()
+        .unwrap();
+    wait_for("some progress", || {
+        hits.lock()
+            .unwrap()
+            .keys()
+            .filter(|k| k.starts_with("/many/"))
+            .count()
+            >= 5
+    });
+    gui.api("POST", &format!("/api/jobs/{n}/stop"), None);
+    let job = gui.wait_until_ended(n);
+    assert_eq!(job["state"], "finished", "{}", gui.log_text(n));
+    let dir = work.path().join("many");
+    assert!(dump(&dir.join("wpull.db"), "done").len() < 31);
+
+    let resumed = gui.api("POST", &format!("/api/jobs/{n}/resume"), None)["n"]
+        .as_u64()
+        .unwrap();
+    let job = gui.wait_until_ended(resumed);
+    assert_eq!(job["state"], "finished", "{}", gui.log_text(resumed));
+    assert!(job["command"].as_str().unwrap().contains("--resume"));
+    assert!(gui.log_text(resumed).contains("Resuming crawl"));
+    assert_eq!(dump(&dir.join("wpull.db"), "done").len(), 31);
+}
+
+/// The names of the files PUT to the fake archive.org.
+fn put_names(puts: &IaPuts) -> Vec<String> {
+    puts.lock()
+        .unwrap()
+        .iter()
+        .map(|p| p.path.rsplit('/').next().unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn upload_only_uploads_what_was_not_uploaded() {
+    let (site, _hits) = start_site(0);
+    let (ia, puts) = start_fake_ia();
+    let work = tempfile::tempdir().unwrap();
+    let out = run(
+        GRAB_SITE,
+        &[
+            "--dir=c",
+            "--id=feedface",
+            "--no-sitemaps",
+            "--warc-max-size=1",
+            &site,
+        ],
+        work.path(),
+        free_port(),
+    );
+    assert_eq!(out.code, 8, "{}{}", out.stdout, out.stderr);
+    let dir = work.path().join("c");
+    let warc_name = std::fs::read_to_string(dir.join("warc_name")).unwrap();
+    let first = format!("{}-00000.warc.gz", warc_name.trim());
+    // As if an earlier upload had sent the first segment.
+    std::fs::write(dir.join("ia_uploaded"), format!("{first}\n")).unwrap();
+
+    let upload = || {
+        ia_command(GRAB_SITE, work.path(), &ia)
+            .env("IA_ACCESS_KEY", "AK")
+            .env("IA_SECRET_KEY", "SK")
+            .current_dir(work.path())
+            .args([
+                "--upload-only",
+                "--dir=c",
+                "--ia-item=up-{id8}",
+                "--ia-derive",
+                "--ia-delete-after-upload",
+            ])
+            .output()
+            .unwrap()
+    };
+    let out = upload();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{stdout}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let names = put_names(&puts);
+    let n = names.len();
+    assert!(n >= 3 && !names.contains(&first), "{names:?}");
+    assert!(names[..n - 2].iter().all(|n| n.ends_with(".warc.gz")));
+    assert!(names[n - 2].ends_with("-meta.warc.gz"), "{names:?}");
+    assert!(names[n - 1].ends_with(".cdx"), "{names:?}");
+    let all = puts.lock().unwrap().clone();
+    for p in &all {
+        assert!(p.path.starts_with("/up-feedface/"), "{}", p.path);
+        assert_eq!(p.headers["authorization"], "LOW AK:SK");
+        // The defaults name the crawl, as with --upload-to-ia.
+        assert!(p.headers["x-archive-meta-title"].starts_with("Web Crawl 127.0.0.1 "));
+        assert!(
+            p.headers["x-archive-meta-description"].starts_with(&format!("Web crawl of {site}"))
+        );
+    }
+    assert_eq!(all[n - 1].headers["x-archive-queue-derive"], "1");
+    assert_eq!(
+        std::fs::read_to_string(dir.join("ia_item")).unwrap(),
+        "up-feedface\n"
+    );
+    let recorded = std::fs::read_to_string(dir.join("ia_uploaded")).unwrap();
+    assert_eq!(recorded.lines().count(), n + 1);
+    // Each uploaded file was deleted; the one uploaded before, and the rest of
+    // the crawl directory, are kept.
+    for name in &names {
+        assert!(!dir.join(name).exists(), "{name} was not deleted");
+    }
+    assert!(dir.join(&first).exists());
+    assert!(dir.join("wpull.db").exists() && dir.join("id").exists());
+
+    // Everything is uploaded now.
+    let out = upload();
+    assert_eq!(out.status.code(), Some(0));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("Nothing to upload"));
+    assert_eq!(puts.lock().unwrap().len(), n);
+
+    // An interrupted crawl must be resumed first.
+    std::fs::write(
+        dir.join(format!("{}-00009.warc.gz-wpullinc", warc_name.trim())),
+        "0",
+    )
+    .unwrap();
+    let out = upload();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("unfinished WARC"));
+}
+
+#[test]
+fn gui_logs_in_to_archive_org_and_uploads_a_finished_crawl() {
+    let (site, _hits) = start_site(0);
+    let (ia, puts) = start_fake_ia();
+    let work = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let gui = GuiProcess::start_with(
+        ia_command(GRAB_SITE, home.path(), &ia),
+        work.path(),
+        free_port(),
+    );
+
+    let status = gui.api("GET", "/api/ia", None);
+    assert!(status["source"].is_null(), "{status}");
+    let (code, err) = gui.call(
+        "POST",
+        "/api/ia/login",
+        Some(&gui.token.clone()),
+        Some(serde_json::json!({"email": "me@example.com", "password": "wrong"})),
+    );
+    assert_eq!(code, 400);
+    assert!(
+        err["error"].as_str().unwrap().contains("wrong password"),
+        "{err}"
+    );
+    let status = gui.api(
+        "POST",
+        "/api/ia/login",
+        Some(serde_json::json!({"email": "me@example.com", "password": "hunter2"})),
+    );
+    let saved = status["source"].as_str().unwrap().to_string();
+    assert!(
+        std::fs::read_to_string(&saved)
+            .unwrap()
+            .contains("access = LOGINAK")
+    );
+
+    let n = gui.api(
+        "POST",
+        "/api/start",
+        Some(serde_json::json!({
+            "options": ["--1", "--no-sitemaps", "--dir=c"],
+            "urls": [format!("{site}page2.html")],
+        })),
+    )["n"]
+        .as_u64()
+        .unwrap();
+    assert_eq!(
+        gui.wait_until_ended(n)["state"],
+        "finished",
+        "{}",
+        gui.log_text(n)
+    );
+
+    // Only --ia-* options are accepted for an upload.
+    let (code, _) = gui.call(
+        "POST",
+        &format!("/api/jobs/{n}/upload"),
+        Some(&gui.token.clone()),
+        Some(serde_json::json!({"options": ["--delay=5"]})),
+    );
+    assert_eq!(code, 400);
+    let up = gui.api(
+        "POST",
+        &format!("/api/jobs/{n}/upload"),
+        Some(serde_json::json!({
+            "options": ["--ia-item=gui-test", "--ia-files=warc,cdx", "--ia-delete-after-upload"],
+        })),
+    )["n"]
+        .as_u64()
+        .unwrap();
+    let job = gui.wait_until_ended(up);
+    assert_eq!(job["state"], "finished", "{}", gui.log_text(up));
+    assert_eq!(job["kind"], "upload");
+    assert!(gui.log_text(up).contains("Done: "), "{}", gui.log_text(up));
+    let names = put_names(&puts);
+    assert_eq!(names.len(), 2, "{names:?}");
+    assert!(names[0].ends_with("-00000.warc.gz") && names[1].ends_with(".cdx"));
+    for p in puts.lock().unwrap().iter() {
+        assert!(p.path.starts_with("/gui-test/"), "{}", p.path);
+        assert_eq!(p.headers["authorization"], "LOW LOGINAK:LOGINSK");
+    }
+    // Upload and delete: the uploaded files are gone, the meta WARC (not
+    // chosen for upload) is kept.
+    let dir = work.path().join("c");
+    for name in &names {
+        assert!(!dir.join(name).exists(), "{name} was not deleted");
+    }
+    let left: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(
+        left.iter().any(|n| n.ends_with("-meta.warc.gz")),
+        "{left:?}"
+    );
+}
