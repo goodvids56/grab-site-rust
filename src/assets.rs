@@ -1,5 +1,5 @@
 //! Files compiled into the binaries: the dashboard served by gs-server, the
-//! ignore sets, and the default cookies.
+//! page served by `grab-site --gui`, the ignore sets, and the default cookies.
 //!
 //! Only paths listed in [`ASSETS`] are served, so a request can never reach an
 //! arbitrary file. The dashboard's JavaScript is split into ES modules under
@@ -41,6 +41,20 @@ pub static ASSETS: &[Asset] = &[
     asset!("/dashboard/theme.js", "dashboard/theme.js", JS),
     asset!("/dashboard/util.js", "dashboard/util.js", JS),
 ];
+
+/// The page served by `grab-site --gui`.
+pub static GUI_ASSETS: &[Asset] = &[
+    asset!("/", "gui.html", HTML),
+    asset!("/favicon.ico", "favicon.ico", "image/x-icon"),
+    asset!("/gui/gui.css", "gui/gui.css", CSS),
+    asset!("/gui/app.js", "gui/app.js", JS),
+    asset!("/gui/args.js", "gui/args.js", JS),
+];
+
+/// The `--gui` asset for an exact request path, or None if it is not served.
+pub fn lookup_gui(request_path: &str) -> Option<&'static Asset> {
+    GUI_ASSETS.iter().find(|a| a.path == request_path)
+}
 
 pub static NOT_FOUND_PAGE: &[u8] =
     include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/assets/404.html"));

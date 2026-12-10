@@ -53,6 +53,7 @@ of wpull; crawl directories made by grab-site 3 can still be resumed and inspect
   - [`grab-site` options, ordered by importance](#grab-site-options-ordered-by-importance)
   - [Warnings](#warnings)
   - [Tips for specific websites](#tips-for-specific-websites)
+- [Starting crawls from a web page (`--gui`)](#starting-crawls-from-a-web-page---gui)
 - [Uploading to archive.org](#uploading-to-archiveorg)
 - [Changing ignores during the crawl](#changing-ignores-during-the-crawl)
 - [Inspecting the URL queue](#inspecting-the-url-queue)
@@ -119,6 +120,9 @@ in this README works the same way, with these differences:
   Notepad; Windows line endings are fine.
 - The sample script for pausing crawls when the disk fills up is
   [`extra_docs/pause_resume_grab_sites.ps1`](extra_docs/pause_resume_grab_sites.ps1).
+- `grab-site --gui` gives you a page in your browser for starting and
+  stopping crawls, if you'd rather not use PowerShell; see
+  [Starting crawls from a web page](#starting-crawls-from-a-web-page---gui).
 - Windows Defender and other virus scanners can slow a crawl down a lot while
   they scan every WARC and database write. Consider excluding the folder you
   crawl into.
@@ -381,6 +385,46 @@ query can return more.
 
 
 
+Starting crawls from a web page (`--gui`)
+---
+
+If you'd rather not use the command line, run
+
+```
+grab-site --gui
+```
+
+and grab-site opens a page in your web browser where you can:
+
+*	start crawls by filling in a form (start URLs or an input file, concurrency,
+	delay, ignore sets, `--1` and the other options), and see the
+	equivalent command line as you type;
+*	watch each crawl's output, and stop it after its current downloads
+	(like ctrl-c) or kill it right away;
+*	change a running crawl's ignores, delay and concurrency (the
+	[control files](#changing-ignores-during-the-crawl) in its directory);
+*	resume a stopped, killed or failed crawl, or any crawl directory with
+	`--resume`;
+*	start `gs-server` if the dashboard isn't running yet, and open it.
+
+Crawls run in the directory you started `grab-site --gui` in, as separate
+`grab-site` processes, each in the directory grab-site would have chosen (or
+the one you give).  Keep `grab-site --gui` running while you use the page.
+Press ctrl-c to quit: running crawls are stopped after their current downloads
+first (press ctrl-c again to quit right away), and a `gs-server` started from
+the page is stopped too.
+
+The page is served on `127.0.0.1` only, at an address with a secret token that
+`grab-site --gui` prints, such as `http://127.0.0.1:45533/#token=...`; other
+web sites and other users' browsers cannot start crawls through it.  Options:
+
+*	`--gui-port=PORT`: listen on this port instead of any free one.
+
+*	`--no-browser`: only print the address; open it yourself, for example
+	when grab-site runs on another machine reached over `ssh -L`.
+
+
+
 Uploading to archive.org
 ---
 
@@ -478,7 +522,7 @@ With no `--ia-*` options, a crawl of `https://www.example.com/` started at
 | description | `Web crawl of https://www.example.com/ on 2026-12-10 14:03:22` |
 | date | `2026-12-10` |
 | subject | `Web Crawl`, `www.example.com` |
-| scanner | `https://github.com/goodvids56/grab-site-rust 4.0.0` (the running version) |
+| scanner | `https://github.com/goodvids56/grab-site-rust 4.0.5` (the running version) |
 
 The item is remembered in `DIR/ia_item`, so `--resume` keeps uploading into
 it.  An example with other settings:

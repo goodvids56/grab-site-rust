@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>grab-site</title>
+<link rel="stylesheet" href="gui/gui.css">
+<script type="module" src="gui/app.js"></script>
+</head>
+<body>
+<header class="toolbar">
+	<div class="brand">
+		<h1>grab-site</h1>
+		<span class="muted" id="version"></span>
+	</div>
+	<div class="where muted">Crawls run in <code id="cwd">…</code></div>
+	<div class="dashboard">
+		<span id="dashboard-state" class="muted">Dashboard: checking…</span>
+		<a id="dashboard-link" target="_blank" rel="noreferrer" hidden>Open dashboard</a>
+		<button type="button" class="btn" id="start-gs-server" hidden>Start gs-server</button>
+	</div>
+</header>
+
+<div id="banner" class="banner" role="alert" hidden></div>
+
+<main class="page">
+	<section class="panel" aria-labelledby="new-crawl-title">
+		<h2 id="new-crawl-title">New crawl</h2>
+		<form id="new-crawl" autocomplete="off">
+			<label class="field wide">
+				<span>Start URLs <small class="muted">(one per line)</small></span>
+				<textarea name="urls" rows="3" placeholder="https://example.com/" spellcheck="false"></textarea>
+			</label>
+			<label class="field wide">
+				<span>or an input file <small class="muted">(a local file or a URL of a list of URLs, like wget -i)</small></span>
+				<input name="inputFile" type="text" spellcheck="false">
+			</label>
+
+			<div class="row">
+				<label class="field">
+					<span>Concurrency</span>
+					<input name="concurrency" type="number" min="1" step="1" value="2">
+				</label>
+				<label class="field">
+					<span>Delay <small class="muted">(ms, or MIN-MAX)</small></span>
+					<input name="delay" type="text" value="0" spellcheck="false">
+				</label>
+				<label class="field">
+					<span>Levels to recurse</span>
+					<input name="level" type="text" value="inf" spellcheck="false">
+				</label>
+			</div>
+
+			<fieldset class="checks">
+				<legend>Crawl</legend>
+				<label><input type="checkbox" name="one"> Only the start URLs and their page requisites (<code>--1</code>)</label>
+				<label><input type="checkbox" name="noOffsiteLinks"> Don't grab links to other domains</label>
+				<label><input type="checkbox" name="noVideo"> Skip videos</label>
+				<label><input type="checkbox" name="noSitemaps"> Don't queue URLs from sitemaps</label>
+				<label><input type="checkbox" name="noDupespotter"> Don't detect duplicate pages (for directory listings)</label>
+				<label><input type="checkbox" name="igon"> Show ignored URLs</label>
+				<label><input type="checkbox" name="uploadToIa"> Upload to archive.org</label>
+				<label><input type="checkbox" name="debug"> Debug output</label>
+			</fieldset>
+
+			<fieldset class="checks">
+				<legend>Ignore sets <small class="muted">(in addition to global)</small></legend>
+				<div id="igsets" class="igsets"></div>
+				<label><input type="checkbox" name="noGlobalIgset"> Don't use the global ignore set</label>
+			</fieldset>
+
+			<details class="more">
+				<summary>More options</summary>
+				<div class="row">
+					<label class="field">
+						<span>Crawl directory <small class="muted">(default: from the URL and date)</small></span>
+						<input name="dir" type="text" spellcheck="false">
+					</label>
+					<label class="field">
+						<span>Move finished WARCs to</span>
+						<input name="finishedWarcDir" type="text" spellcheck="false">
+					</label>
+				</div>
+				<div class="row">
+					<label class="field">
+						<span>Page requisite levels</span>
+						<input name="pageRequisitesLevel" type="text" value="5" spellcheck="false">
+					</label>
+					<label class="field">
+						<span>Max content length <small class="muted">(bytes, -1: no limit)</small></span>
+						<input name="maxContentLength" type="text" value="-1" spellcheck="false">
+					</label>
+					<label class="field">
+						<span>WARC size <small class="muted">(bytes)</small></span>
+						<input name="warcMaxSize" type="text" value="5368709120" spellcheck="false">
+					</label>
+				</div>
+				<div class="row">
+					<label class="field">
+						<span>User-Agent <small class="muted">(default: Firefox on Windows)</small></span>
+						<input name="ua" type="text" spellcheck="false">
+					</label>
+					<label class="field">
+						<span>Import ignores from file</span>
+						<input name="importIgnores" type="text" spellcheck="false">
+					</label>
+				</div>
+				<label class="field wide">
+					<span>Other options <small class="muted">(as on the command line, such as <code>--wpull-args="--tries=5"</code> or <code>--ia-item=NAME</code>)</small></span>
+					<input name="extra" type="text" spellcheck="false">
+				</label>
+			</details>
+
+			<div class="preview">
+				<span class="muted">Command</span>
+				<code id="preview"></code>
+			</div>
+			<p class="error" id="start-error" hidden></p>
+			<div class="buttons">
+				<button type="submit" class="btn primary">Start crawl</button>
+			</div>
+		</form>
+	</section>
+
+	<section class="panel" aria-labelledby="resume-title">
+		<h2 id="resume-title">Resume a crawl</h2>
+		<form id="resume-crawl" autocomplete="off">
+			<div class="row">
+				<label class="field">
+					<span>Crawl directory</span>
+					<input name="dir" type="text" required spellcheck="false">
+				</label>
+				<label class="field">
+					<span>Options to repeat <small class="muted">(--level, --ua, ... are not remembered)</small></span>
+					<input name="extra" type="text" spellcheck="false">
+				</label>
+			</div>
+			<p class="error" id="resume-error" hidden></p>
+			<div class="buttons">
+				<button type="submit" class="btn">Resume</button>
+			</div>
+		</form>
+	</section>
+
+	<section aria-labelledby="crawls-title">
+		<h2 id="crawls-title">Crawls</h2>
+		<p class="muted" id="no-crawls">No crawls started from this page yet.</p>
+		<div id="jobs"></div>
+	</section>
+</main>
+
+<template id="job-template">
+	<article class="job panel">
+		<header class="job-head">
+			<span class="state"></span>
+			<h3 class="label"></h3>
+			<div class="job-buttons">
+				<button type="button" class="btn" data-action="stop" title="Stop after the current downloads, like ctrl-c">Stop</button>
+				<button type="button" class="btn danger" data-action="kill" title="Stop right away">Kill</button>
+				<button type="button" class="btn" data-action="resume" title="Run the crawl again with --resume">Resume</button>
+				<button type="button" class="btn" data-action="dismiss" title="Remove from this list">Dismiss</button>
+			</div>
+		</header>
+		<dl class="facts">
+			<dt>Directory</dt><dd><code class="dir"></code></dd>
+			<dt>Command</dt><dd><code class="command"></code></dd>
+		</dl>
+		<p class="error job-error" hidden></p>
+		<details class="controls">
+			<summary>Ignores, delay and concurrency</summary>
+			<p class="muted">Changes take effect in the running crawl within a few seconds. Ignores are regular expressions, one per line.</p>
+			<div class="row">
+				<label class="field">
+					<span>Delay <small class="muted">(ms, or MIN-MAX)</small></span>
+					<input name="delay" type="text" spellcheck="false">
+				</label>
+				<label class="field">
+					<span>Concurrency</span>
+					<input name="concurrency" type="number" min="1" step="1">
+				</label>
+			</div>
+			<label class="field wide">
+				<span>Ignores</span>
+				<textarea name="ignores" rows="6" spellcheck="false"></textarea>
+			</label>
+			<div class="buttons">
+				<button type="button" class="btn" data-action="save-controls">Save</button>
+				<span class="muted saved" hidden>Saved</span>
+			</div>
+		</details>
+		<pre class="log" tabindex="0" aria-label="Crawl output"></pre>
+	</article>
+</template>
+</body>
+</html>

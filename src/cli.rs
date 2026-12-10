@@ -186,6 +186,23 @@ pub struct Args {
     )]
     pub permanent_error_status_codes: String,
 
+    /// Open a page in your web browser for starting crawls, watching their
+    /// output, changing their ignores, delay and concurrency, and stopping
+    /// and resuming them, instead of crawling from the command line.  The
+    /// page is served on 127.0.0.1 only, at an address with a secret token
+    /// that grab-site prints.  Crawls run in the current directory.  Press
+    /// ctrl-c to quit; running crawls are stopped gracefully first.
+    #[arg(long, help_heading = "GUI", conflicts_with_all = ["start_url", "input_file", "resume"])]
+    pub gui: bool,
+
+    /// The port --gui listens on (default: 0, any free port).
+    #[arg(long, value_name = "PORT", default_value_t = 0, help_heading = "GUI")]
+    pub gui_port: u16,
+
+    /// With --gui, print the page's address instead of opening a browser.
+    #[arg(long, help_heading = "GUI")]
+    pub no_browser: bool,
+
     /// Upload the finished WARC files, the meta WARC holding the crawl log,
     /// and the CDX index to an item on archive.org, like ArchiveBot does.
     /// Each WARC is uploaded as soon as it is finished, while the crawl goes
@@ -403,8 +420,16 @@ where
     I: IntoIterator<Item = T>,
     T: Into<std::ffi::OsString> + Clone,
 {
-    let matches = Args::command().try_get_matches_from(argv)?;
+    let mut cmd = Args::command();
+    let matches = cmd.try_get_matches_from_mut(argv)?;
     let args = Args::from_arg_matches(&matches)?;
+    // clap's `requires` counts --gui's default value as given, so check here.
+    if !args.gui && given(&matches, &["gui_port", "no_browser"]) {
+        return Err(cmd.error(
+            clap::error::ErrorKind::MissingRequiredArgument,
+            "--gui-port and --no-browser can only be used with --gui",
+        ));
+    }
     Ok((args, Explicit::from_matches(&matches)))
 }
 
@@ -610,6 +635,24 @@ mod tests {
                 .max_content_length,
             -1
         );
+    }
+
+    #[test]
+    fn gui_options() {
+        let (a, _) = parse(&["--gui", "--gui-port=8080", "--no-browser"]).unwrap();
+        assert!(a.gui && a.no_browser);
+        assert_eq!(a.gui_port, 8080);
+        let (a, _) = parse(&["--gui"]).unwrap();
+        assert_eq!(a.gui_port, 0);
+        for bad in [
+            &["--gui", "http://e.com/"][..],
+            &["--gui", "--input-file=list.txt"],
+            &["--gui", "--resume", "--dir=d"],
+            &["--gui-port=8080", "http://e.com/"],
+            &["--no-browser", "http://e.com/"],
+        ] {
+            assert!(parse(bad).is_err(), "{bad:?}");
+        }
     }
 
     #[test]

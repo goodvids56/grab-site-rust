@@ -1,0 +1,327 @@
+// The grab-site --gui page: starts crawls through the local API and shows
+// their output. Crawl output is shown with textContent only, never as HTML.
+
+import { buildArgs, commandLine } from "./args.js";
+
+const TOKEN = new URLSearchParams(location.hash.slice(1)).get("token") ?? "";
+const POLL_MS = 1000;
+const INFO_MS = 5000;
+const LOG_LINES = 2000;
+
+const $ = (id) => document.getElementById(id);
+
+class ApiError extends Error {}
+
+async function api(method, path, body) {
+	let res;
+	try {
+		res = await fetch(path, {
+			method,
+			headers: {
+				"X-Grab-Site-Token": TOKEN,
+				...(body === undefined ? {} : { "Content-Type": "application/json" }),
+			},
+			body: body === undefined ? undefined : JSON.stringify(body),
+		});
+	} catch {
+		throw new ApiError("grab-site --gui is not running; start it again and open the address it prints.");
+	}
+	const data = await res.json().catch(() => ({}));
+	if (!res.ok) {
+		throw new ApiError(data.error || `${res.status} ${res.statusText}`);
+	}
+	return data;
+}
+
+function showBanner(message) {
+	const banner = $("banner");
+	banner.textContent = message ?? "";
+	banner.hidden = !message;
+}
+
+function showError(el, message) {
+	el.textContent = message ?? "";
+	el.hidden = !message;
+}
+
+// --- The new crawl form ---
+
+const form = $("new-crawl");
+
+function formValues() {
+	const values = {};
+	for (const el of form.elements) {
+		if (!el.name) {
+			continue;
+		}
+		values[el.name] = el.type === "checkbox" ? el.checked : el.value;
+	}
+	values.igsets = [...form.querySelectorAll("input[data-igset]:checked")].map((el) => el.dataset.igset);
+	return values;
+}
+
+function updatePreview() {
+	const values = formValues();
+	const { options, urls } = buildArgs(values);
+	$("preview").textContent = commandLine(options, urls, values.extra);
+}
+
+form.addEventListener("input", updatePreview);
+form.addEventListener("submit", async (event) => {
+	event.preventDefault();
+	const values = formValues();
+	const { options, urls } = buildArgs(values);
+	const button = form.querySelector("button[type=submit]");
+	button.disabled = true;
+	try {
+		await api("POST", "/api/start", { options, urls, extra: values.extra });
+		showError($("start-error"), "");
+		form.elements.urls.value = "";
+		form.elements.inputFile.value = "";
+		updatePreview();
+		await poll();
+	} catch (e) {
+		showError($("start-error"), e.message);
+	} finally {
+		button.disabled = false;
+	}
+});
+
+$("resume-crawl").addEventListener("submit", async (event) => {
+	event.preventDefault();
+	const f = event.target;
+	try {
+		await api("POST", "/api/start", {
+			options: ["--resume", `--dir=${f.elements.dir.value.trim()}`],
+			urls: [],
+			extra: f.elements.extra.value,
+		});
+		showError($("resume-error"), "");
+		await poll();
+	} catch (e) {
+		showError($("resume-error"), e.message);
+	}
+});
+
+// --- Server info and the dashboard ---
+
+async function loadInfo(first) {
+	let info;
+	try {
+		info = await api("GET", "/api/info");
+	} catch (e) {
+		showBanner(e.message);
+		return;
+	}
+	if (first) {
+		$("version").textContent = `v${info.version}`;
+		$("cwd").textContent = info.cwd;
+		const box = $("igsets");
+		for (const name of info.ignore_sets) {
+			const label = document.createElement("label");
+			const input = document.createElement("input");
+			input.type = "checkbox";
+			input.dataset.igset = name;
+			label.append(input, ` ${name}`);
+			box.append(label);
+		}
+	}
+	const link = $("dashboard-link");
+	link.hidden = !(info.dashboard_url && info.dashboard_up);
+	if (info.dashboard_url) {
+		link.href = info.dashboard_url;
+	}
+	$("dashboard-state").textContent = info.dashboard_up
+		? "Dashboard: running"
+		: "Dashboard: gs-server is not running";
+	$("start-gs-server").hidden = info.dashboard_up || !info.gs_server_available;
+}
+
+$("start-gs-server").addEventListener("click", async () => {
+	try {
+		await api("POST", "/api/gs-server");
+		setTimeout(() => loadInfo(false), 700);
+	} catch (e) {
+		showBanner(e.message);
+	}
+});
+
+// --- Crawls ---
+
+const cards = new Map(); // job number -> { el, job, lastSeq, log }
+
+function stateText(job) {
+	switch (job.state) {
+		case "running":
+			return "Running";
+		case "stopping":
+			return "Stopping…";
+		case "finished":
+			return "Finished";
+		case "killed":
+			return "Killed";
+		default:
+			return job.exit_code === null ? "Failed" : `Failed (exit code ${job.exit_code})`;
+	}
+}
+
+function makeCard(job) {
+	const el = $("job-template").content.firstElementChild.cloneNode(true);
+	const card = { el, job, lastSeq: null, log: el.querySelector(".log") };
+	el.addEventListener("click", (event) => {
+		const action = event.target.closest("button[data-action]")?.dataset.action;
+		if (action) {
+			act(card, action, event.target);
+		}
+	});
+	el.querySelector(".controls").addEventListener("toggle", (event) => {
+		if (event.target.open) {
+			loadControls(card);
+		}
+	});
+	$("jobs").prepend(el);
+	return card;
+}
+
+function updateCard(card, job) {
+	card.job = job;
+	const { el } = card;
+	const state = el.querySelector(".state");
+	state.textContent = stateText(job);
+	state.dataset.state = job.state;
+	el.querySelector(".label").textContent = job.label;
+	el.querySelector(".dir").textContent = job.dir;
+	el.querySelector(".command").textContent = job.command;
+	const running = job.state === "running" || job.state === "stopping";
+	el.querySelector("[data-action=stop]").hidden = job.state !== "running";
+	el.querySelector("[data-action=kill]").hidden = !running;
+	el.querySelector("[data-action=resume]").hidden = running || job.state === "finished";
+	el.querySelector("[data-action=dismiss]").hidden = running;
+}
+
+async function act(card, action, button) {
+	const errorEl = card.el.querySelector(".job-error");
+	const n = card.job.n;
+	if (action === "kill" && !confirm(`Kill crawl ${n} now, without waiting for its downloads? --resume can continue it later.`)) {
+		return;
+	}
+	button.disabled = true;
+	try {
+		if (action === "save-controls") {
+			await saveControls(card);
+		} else {
+			await api("POST", `/api/jobs/${n}/${action}`);
+		}
+		showError(errorEl, "");
+		await poll();
+	} catch (e) {
+		showError(errorEl, e.message);
+	} finally {
+		button.disabled = false;
+	}
+}
+
+async function loadControls(card) {
+	const errorEl = card.el.querySelector(".job-error");
+	try {
+		const c = await api("GET", `/api/jobs/${card.job.n}/controls`);
+		const box = card.el.querySelector(".controls");
+		box.querySelector("[name=delay]").value = c.delay ?? "";
+		box.querySelector("[name=concurrency]").value = c.concurrency ?? "";
+		box.querySelector("[name=ignores]").value = c.ignores ?? "";
+		showError(errorEl, c.exists ? "" : "The crawl directory does not exist yet.");
+	} catch (e) {
+		showError(errorEl, e.message);
+	}
+}
+
+async function saveControls(card) {
+	const box = card.el.querySelector(".controls");
+	const body = { ignores: box.querySelector("[name=ignores]").value };
+	for (const name of ["delay", "concurrency"]) {
+		const value = box.querySelector(`[name=${name}]`).value.trim();
+		if (value !== "") {
+			body[name] = value;
+		}
+	}
+	await api("POST", `/api/jobs/${card.job.n}/controls`, body);
+	const saved = box.querySelector(".saved");
+	saved.hidden = false;
+	setTimeout(() => {
+		saved.hidden = true;
+	}, 2000);
+}
+
+async function loadLog(card) {
+	const query = card.lastSeq === null ? "" : `?after=${card.lastSeq}`;
+	const data = await api("GET", `/api/jobs/${card.job.n}/log${query}`);
+	if (!data.lines.length) {
+		return;
+	}
+	const log = card.log;
+	const atBottom = log.scrollTop + log.clientHeight >= log.scrollHeight - 4;
+	const fragment = document.createDocumentFragment();
+	for (const [seq, fromStderr, text] of data.lines) {
+		const line = document.createElement("div");
+		line.textContent = text;
+		if (fromStderr) {
+			line.className = /^(ERROR|CRITICAL)/.test(text) ? "line-error" : "line-warning";
+		}
+		fragment.append(line);
+		card.lastSeq = seq;
+	}
+	log.append(fragment);
+	while (log.childElementCount > LOG_LINES) {
+		log.firstElementChild.remove();
+	}
+	if (atBottom) {
+		log.scrollTop = log.scrollHeight;
+	}
+}
+
+let polling = false;
+
+async function poll() {
+	if (polling) {
+		return;
+	}
+	polling = true;
+	try {
+		const { jobs } = await api("GET", "/api/jobs");
+		showBanner("");
+		const seen = new Set();
+		for (const job of jobs) {
+			seen.add(job.n);
+			let card = cards.get(job.n);
+			if (!card) {
+				card = makeCard(job);
+				cards.set(job.n, card);
+			}
+			updateCard(card, job);
+			if (job.last_seq !== null && job.last_seq !== card.lastSeq) {
+				await loadLog(card);
+			}
+		}
+		for (const [n, card] of cards) {
+			if (!seen.has(n)) {
+				card.el.remove();
+				cards.delete(n);
+			}
+		}
+		$("no-crawls").hidden = cards.size > 0;
+	} catch (e) {
+		showBanner(e.message);
+	} finally {
+		polling = false;
+	}
+}
+
+if (!TOKEN) {
+	showBanner("This address has no token. Open the address that grab-site --gui printed.");
+} else {
+	updatePreview();
+	loadInfo(true);
+	poll();
+	setInterval(poll, POLL_MS);
+	setInterval(() => loadInfo(false), INFO_MS);
+}

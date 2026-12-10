@@ -3,7 +3,7 @@
 //! The library holds everything the binaries share: the crawl engine
 //! (HTTP fetching, link extraction, the on-disk URL queue and the WARC
 //! writer), the grab-site specific crawl policy (ignores, control files,
-//! duplicate page detection), and the dashboard server.
+//! duplicate page detection), the dashboard server, and the `--gui` page.
 
 pub mod assets;
 pub mod cli;
@@ -16,6 +16,7 @@ pub mod db;
 pub mod dump_urls;
 pub mod dupes;
 pub mod dupespotter;
+pub mod gui;
 pub mod http;
 pub mod ia;
 pub mod ignores;

@@ -191,7 +191,7 @@ pub fn warc_name(claim_start_url: &str, ymd: &str, id: &str) -> String {
     format!("{}-{ymd}-{id8}", cleaned.trim_start_matches('-'))
 }
 
-fn absolute(path: &str) -> PathBuf {
+pub(crate) fn absolute(path: &str) -> PathBuf {
     let p = Path::new(path);
     let joined = if p.is_absolute() {
         p.to_path_buf()
@@ -215,7 +215,7 @@ fn absolute(path: &str) -> PathBuf {
 /// A file:// URL naming an absolute path. On Windows the path's backslashes
 /// become slashes: `C:\list.txt` is `file:///C:/list.txt`, and the UNC path
 /// `\\host\share\list.txt` is `file://host/share/list.txt`.
-fn file_url(path: &Path) -> String {
+pub(crate) fn file_url(path: &Path) -> String {
     let path = path.display().to_string();
     if cfg!(windows) {
         let path = path.replace('\\', "/");

@@ -1,0 +1,385 @@
+/* The grab-site --gui page. Same palette as the dashboard (dashboard.css). */
+
+:root {
+	color-scheme: light dark;
+	--font-ui: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+	--font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+	--page-bg: light-dark(#f1ede7, #121418);
+	--surface: light-dark(#ffffff, #1b1e24);
+	--log-bg: light-dark(#fbf8f2, #15171c);
+	--text: light-dark(#1d1b18, #e7e4df);
+	--text-muted: light-dark(#6b645b, #9ba1ab);
+	--border: light-dark(#dcd4c8, #2e333c);
+	--accent: light-dark(#5b3f22, #d9b47a);
+	--accent-text: light-dark(#ffffff, #1a1409);
+	--focus: light-dark(#2563eb, #7aa7ff);
+	--link: light-dark(#2952a3, #8fb4ff);
+	--done: light-dark(#6b645b, #9ba1ab);
+	--aborted: light-dark(#7e3fb8, #c99bff);
+	--fatal: light-dark(#c81e1e, #ff7a7a);
+	--ok: light-dark(#2f7d32, #7fd17f);
+	--line-error-bg: light-dark(#ffdcd8, #4a1f25);
+	--line-warning-bg: light-dark(#fbeeb8, #4a3d12);
+	--shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 4px 14px rgb(0 0 0 / 0.05);
+	--gutter: clamp(12px, 2.5vw, 32px);
+}
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+body {
+	margin: 0;
+	font-family: var(--font-ui);
+	font-size: 14px;
+	line-height: 1.45;
+	background-color: var(--page-bg);
+	color: var(--text);
+}
+
+a {
+	color: var(--link);
+}
+
+code,
+pre {
+	font-family: var(--font-mono);
+	font-size: 12.5px;
+}
+
+:focus-visible {
+	outline: 2px solid var(--focus);
+	outline-offset: 2px;
+}
+
+.muted {
+	color: var(--text-muted);
+}
+
+[hidden] {
+	display: none !important;
+}
+
+/* ---- Toolbar ---- */
+
+.toolbar {
+	position: sticky;
+	top: 0;
+	z-index: 10;
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px 24px;
+	padding: 12px var(--gutter);
+	background-color: color-mix(in oklab, var(--page-bg) 85%, transparent);
+	backdrop-filter: blur(10px);
+	border-bottom: 1px solid var(--border);
+}
+
+.brand {
+	display: flex;
+	align-items: baseline;
+	gap: 10px;
+}
+
+.brand h1 {
+	margin: 0;
+	font-size: 17px;
+	font-weight: 700;
+	letter-spacing: -0.01em;
+}
+
+.where {
+	flex: 1 1 300px;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.dashboard {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+
+.banner {
+	margin: 12px var(--gutter) 0;
+	padding: 10px 14px;
+	border: 1px solid var(--fatal);
+	border-radius: 8px;
+	background-color: var(--line-error-bg);
+}
+
+/* ---- Layout ---- */
+
+.page {
+	display: grid;
+	gap: 20px;
+	max-width: 1200px;
+	padding: 16px var(--gutter) 40px;
+}
+
+h2 {
+	margin: 0 0 12px;
+	font-size: 15px;
+}
+
+.panel {
+	padding: 16px 18px;
+	border: 1px solid var(--border);
+	border-radius: 10px;
+	background-color: var(--surface);
+	box-shadow: var(--shadow);
+}
+
+form,
+.controls {
+	display: grid;
+	gap: 12px;
+}
+
+.row {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+	gap: 12px;
+}
+
+.field {
+	display: grid;
+	gap: 4px;
+	min-width: 0;
+
+	& > span {
+		font-weight: 600;
+	}
+
+	& small {
+		font-weight: 400;
+	}
+}
+
+input[type="text"],
+input[type="number"],
+textarea {
+	width: 100%;
+	font: inherit;
+	padding: 6px 10px;
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	background-color: var(--log-bg);
+	color: var(--text);
+}
+
+textarea {
+	font-family: var(--font-mono);
+	font-size: 12.5px;
+	resize: vertical;
+}
+
+fieldset.checks code {
+	white-space: nowrap;
+}
+
+fieldset.checks {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+	gap: 4px 16px;
+	margin: 0;
+	padding: 10px 12px 12px;
+	border: 1px solid var(--border);
+	border-radius: 8px;
+
+	& legend {
+		padding: 0 4px;
+		font-weight: 600;
+	}
+}
+
+.igsets {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px 14px;
+	grid-column: 1 / -1;
+}
+
+details.more > summary,
+details.controls > summary {
+	cursor: pointer;
+	font-weight: 600;
+}
+
+details.more[open] {
+	display: grid;
+	gap: 12px;
+}
+
+.preview {
+	display: grid;
+	gap: 4px;
+
+	& code {
+		display: block;
+		padding: 8px 10px;
+		border-radius: 8px;
+		background-color: var(--log-bg);
+		border: 1px solid var(--border);
+		overflow-wrap: anywhere;
+		white-space: pre-wrap;
+	}
+}
+
+.buttons {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.error {
+	margin: 0;
+	padding: 8px 10px;
+	border-radius: 8px;
+	background-color: var(--line-error-bg);
+	white-space: pre-wrap;
+	font-family: var(--font-mono);
+	font-size: 12.5px;
+}
+
+/* ---- Buttons ---- */
+
+.btn {
+	font: inherit;
+	font-size: 13px;
+	font-weight: 600;
+	padding: 6px 12px;
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	background-color: var(--surface);
+	color: var(--text);
+	box-shadow: var(--shadow);
+	cursor: pointer;
+	white-space: nowrap;
+
+	&:hover {
+		border-color: color-mix(in oklab, var(--accent) 50%, var(--border));
+	}
+
+	&:active {
+		transform: translateY(1px);
+	}
+
+	&:disabled {
+		opacity: 0.6;
+		cursor: progress;
+	}
+
+	&.primary {
+		background-color: var(--accent);
+		border-color: var(--accent);
+		color: var(--accent-text);
+	}
+
+	&.danger:hover {
+		border-color: var(--fatal);
+		color: var(--fatal);
+	}
+}
+
+/* ---- Crawls ---- */
+
+#jobs {
+	display: grid;
+	gap: 14px;
+}
+
+.job {
+	display: grid;
+	gap: 10px;
+}
+
+.job-head {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 12px;
+
+	& h3 {
+		flex: 1 1 300px;
+		min-width: 0;
+		margin: 0;
+		font-size: 14px;
+		overflow-wrap: anywhere;
+	}
+}
+
+.job-buttons {
+	display: flex;
+	gap: 6px;
+}
+
+.state {
+	padding: 2px 8px;
+	border-radius: 999px;
+	font-size: 12px;
+	font-weight: 700;
+	border: 1px solid currentColor;
+
+	&[data-state="running"] {
+		color: var(--ok);
+	}
+
+	&[data-state="stopping"] {
+		color: var(--accent);
+	}
+
+	&[data-state="finished"] {
+		color: var(--done);
+	}
+
+	&[data-state="failed"] {
+		color: var(--fatal);
+	}
+
+	&[data-state="killed"] {
+		color: var(--aborted);
+	}
+}
+
+.facts {
+	display: grid;
+	grid-template-columns: max-content 1fr;
+	gap: 2px 12px;
+	margin: 0;
+
+	& dt {
+		color: var(--text-muted);
+	}
+
+	& dd {
+		margin: 0;
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+}
+
+.log {
+	margin: 0;
+	height: 260px;
+	overflow: auto;
+	padding: 8px 10px;
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	background-color: var(--log-bg);
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	overflow-anchor: none;
+
+	& .line-warning {
+		background-color: var(--line-warning-bg);
+	}
+
+	& .line-error {
+		background-color: var(--line-error-bg);
+	}
+}

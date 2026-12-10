@@ -1,0 +1,88 @@
+// Turns the values of the grab-site --gui form into grab-site arguments.
+// Kept free of the DOM so tests/js/gui-args.test.mjs can run it in node.
+
+// grab-site's defaults; a field left at its default adds no option.
+export const DEFAULTS = Object.freeze({
+	concurrency: "2",
+	delay: "0",
+	level: "inf",
+	pageRequisitesLevel: "5",
+	maxContentLength: "-1",
+	warcMaxSize: "5368709120",
+});
+
+const FLAGS = [
+	["one", "--1"],
+	["noGlobalIgset", "--no-global-igset"],
+	["noOffsiteLinks", "--no-offsite-links"],
+	["noVideo", "--no-video"],
+	["noSitemaps", "--no-sitemaps"],
+	["noDupespotter", "--no-dupespotter"],
+	["igon", "--igon"],
+	["uploadToIa", "--upload-to-ia"],
+	["debug", "--debug"],
+];
+
+const VALUES = [
+	["concurrency", "concurrency"],
+	["delay", "delay"],
+	["level", "level"],
+	["pageRequisitesLevel", "page-requisites-level"],
+	["maxContentLength", "max-content-length"],
+	["warcMaxSize", "warc-max-size"],
+	["inputFile", "input-file"],
+	["dir", "dir"],
+	["finishedWarcDir", "finished-warc-dir"],
+	["importIgnores", "import-ignores"],
+	["ua", "ua"],
+];
+
+/** Split the start URL box: one or more URLs per line, separated by spaces. */
+export function splitUrls(text) {
+	return String(text ?? "").split(/\s+/).filter(Boolean);
+}
+
+/**
+ * The options and start URLs for a form's values. Every option is written
+ * as --name=value, so a value that starts with "-" is never taken for an option.
+ */
+export function buildArgs(form) {
+	const options = [];
+	for (const [key, name] of VALUES) {
+		const value = String(form[key] ?? "").trim();
+		if (value !== "" && value !== DEFAULTS[key]) {
+			options.push(`--${name}=${value}`);
+		}
+	}
+	const igsets = (form.igsets ?? []).filter(Boolean);
+	if (igsets.length) {
+		options.push(`--igsets=${igsets.join(",")}`);
+	}
+	for (const [key, flag] of FLAGS) {
+		if (form[key]) {
+			options.push(flag);
+		}
+	}
+	return { options, urls: splitUrls(form.urls) };
+}
+
+/** Quote a word for a POSIX shell, only when it needs quoting. */
+export function shellQuote(word) {
+	if (/^[A-Za-z0-9_\-+=.,/:@%]+$/.test(word)) {
+		return word;
+	}
+	return `'${word.replaceAll("'", `'\\''`)}'`;
+}
+
+/** The command line a form stands for, for showing on the page. */
+export function commandLine(options, urls, extra = "") {
+	const words = ["grab-site", ...options.map(shellQuote)];
+	if (extra.trim()) {
+		words.push(extra.trim());
+	}
+	if (urls.some((u) => u.startsWith("-"))) {
+		words.push("--");
+	}
+	words.push(...urls.map(shellQuote));
+	return words.join(" ");
+}
