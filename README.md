@@ -394,7 +394,8 @@ If you'd rather not use the command line, run
 grab-site --gui
 ```
 
-and grab-site opens a page in your web browser where you can:
+and grab-site opens a page in your web browser, in the dashboard's style,
+where you can:
 
 *	start crawls by filling in a form (start URLs or an input file, concurrency,
 	delay, ignore sets, `--1` and the other options), and see the
@@ -405,7 +406,16 @@ and grab-site opens a page in your web browser where you can:
 	[control files](#changing-ignores-during-the-crawl) in its directory);
 *	resume a stopped, killed or failed crawl, or any crawl directory with
 	`--resume`;
+*	[upload to archive.org](#uploading-to-archiveorg): log in once (the keys
+	are saved where `gs-ia-upload login` saves them), choose the item, its
+	collections, title, description and subjects, and either upload while
+	crawling or upload a finished crawl with its Upload button (which runs
+	`grab-site --upload-only`);
 *	start `gs-server` if the dashboard isn't running yet, and open it.
+
+![the grab-site --gui form](https://raw.githubusercontent.com/goodvids56/grab-site-rust/master/images/gui.png)
+
+![crawls and an upload in grab-site --gui](https://raw.githubusercontent.com/goodvids56/grab-site-rust/master/images/gui-crawls.png)
 
 Crawls run in the directory you started `grab-site --gui` in, as separate
 `grab-site` processes, each in the directory grab-site would have chosen (or
@@ -444,6 +454,20 @@ after network errors and archive.org's "slow down" answers.  Uploaded files are
 listed in `DIR/ia_uploaded`.  If uploads were interrupted, `grab-site --resume
 --upload-to-ia` (with the same `--ia-*` options) uploads the WARCs that were
 missed, and `gs-ia-upload upload` can upload any file by hand.
+
+To upload a crawl that is over, whether it ran without `--upload-to-ia` or
+some of its uploads failed, use `--upload-only` with its directory:
+
+```
+grab-site --upload-only --dir=DIR --ia-item=my-crawl
+```
+
+This uploads the WARCs, the meta WARC and the CDX that are not listed in
+`DIR/ia_uploaded` (choose with `--ia-files`), into `--ia-item`, or else the
+item the crawl uploaded into, or else the default item; the other `--ia-*`
+options work as with `--upload-to-ia`.  Run it again to retry files that
+failed.  Add `--finished-warc-dir` if the crawl moved its WARCs there.  A crawl
+that was interrupted must be finished with `--resume` first.
 
 ### Logging in
 

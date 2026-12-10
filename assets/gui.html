@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
 <title>grab-site</title>
+<link rel="stylesheet" href="dashboard/dashboard.css">
 <link rel="stylesheet" href="gui/gui.css">
 <script type="module" src="gui/app.js"></script>
 </head>
@@ -12,28 +13,34 @@
 <header class="toolbar">
 	<div class="brand">
 		<h1>grab-site</h1>
-		<span class="muted" id="version"></span>
+		<span class="crawl-count" id="num-jobs">0 crawls</span>
 	</div>
-	<div class="where muted">Crawls run in <code id="cwd">…</code></div>
-	<div class="dashboard">
-		<span id="dashboard-state" class="muted">Dashboard: checking…</span>
-		<a id="dashboard-link" target="_blank" rel="noreferrer" hidden>Open dashboard</a>
+	<div class="where">
+		<span class="muted">Crawls run in</span>
+		<code id="cwd">…</code>
+	</div>
+	<div class="actions">
+		<span class="dashboard-state muted" id="dashboard-state">Dashboard: checking…</span>
+		<a class="btn" id="dashboard-link" target="_blank" rel="noreferrer" hidden>Open dashboard</a>
 		<button type="button" class="btn" id="start-gs-server" hidden>Start gs-server</button>
+		<button type="button" class="btn" data-action="theme">Theme: auto</button>
 	</div>
 </header>
-
-<div id="banner" class="banner" role="alert" hidden></div>
-
 <main class="page">
-	<section class="panel" aria-labelledby="new-crawl-title">
-		<h2 id="new-crawl-title">New crawl</h2>
+	<div id="banner" class="banner" role="alert" hidden></div>
+
+	<section class="job-card panel" aria-labelledby="new-crawl-title">
+		<div class="job-header">
+			<h2 class="job-url" id="new-crawl-title">New crawl</h2>
+			<span class="job-ident" id="version"></span>
+		</div>
 		<form id="new-crawl" autocomplete="off">
 			<label class="field wide">
-				<span>Start URLs <small class="muted">(one per line)</small></span>
+				<span>Start URLs <small>(one per line)</small></span>
 				<textarea name="urls" rows="3" placeholder="https://example.com/" spellcheck="false"></textarea>
 			</label>
 			<label class="field wide">
-				<span>or an input file <small class="muted">(a local file or a URL of a list of URLs, like wget -i)</small></span>
+				<span>or an input file <small>(a local file or a URL of a list of URLs, like wget -i)</small></span>
 				<input name="inputFile" type="text" spellcheck="false">
 			</label>
 
@@ -43,7 +50,7 @@
 					<input name="concurrency" type="number" min="1" step="1" value="2">
 				</label>
 				<label class="field">
-					<span>Delay <small class="muted">(ms, or MIN-MAX)</small></span>
+					<span>Delay <small>(ms, or MIN-MAX)</small></span>
 					<input name="delay" type="text" value="0" spellcheck="false">
 				</label>
 				<label class="field">
@@ -54,18 +61,18 @@
 
 			<fieldset class="checks">
 				<legend>Crawl</legend>
-				<label><input type="checkbox" name="one"> Only the start URLs and their page requisites (<code>--1</code>)</label>
+				<label><input type="checkbox" name="one"> Only the start URLs and their page requisites (<kbd>--1</kbd>)</label>
 				<label><input type="checkbox" name="noOffsiteLinks"> Don't grab links to other domains</label>
 				<label><input type="checkbox" name="noVideo"> Skip videos</label>
 				<label><input type="checkbox" name="noSitemaps"> Don't queue URLs from sitemaps</label>
 				<label><input type="checkbox" name="noDupespotter"> Don't detect duplicate pages (for directory listings)</label>
 				<label><input type="checkbox" name="igon"> Show ignored URLs</label>
-				<label><input type="checkbox" name="uploadToIa"> Upload to archive.org</label>
+				<label><input type="checkbox" name="uploadToIa"> Upload to archive.org <small>(settings under archive.org)</small></label>
 				<label><input type="checkbox" name="debug"> Debug output</label>
 			</fieldset>
 
 			<fieldset class="checks">
-				<legend>Ignore sets <small class="muted">(in addition to global)</small></legend>
+				<legend>Ignore sets <small>(in addition to global)</small></legend>
 				<div id="igsets" class="igsets"></div>
 				<label><input type="checkbox" name="noGlobalIgset"> Don't use the global ignore set</label>
 			</fieldset>
@@ -74,7 +81,7 @@
 				<summary>More options</summary>
 				<div class="row">
 					<label class="field">
-						<span>Crawl directory <small class="muted">(default: from the URL and date)</small></span>
+						<span>Crawl directory <small>(default: from the URL and date)</small></span>
 						<input name="dir" type="text" spellcheck="false">
 					</label>
 					<label class="field">
@@ -88,17 +95,17 @@
 						<input name="pageRequisitesLevel" type="text" value="5" spellcheck="false">
 					</label>
 					<label class="field">
-						<span>Max content length <small class="muted">(bytes, -1: no limit)</small></span>
+						<span>Max content length <small>(bytes, -1: no limit)</small></span>
 						<input name="maxContentLength" type="text" value="-1" spellcheck="false">
 					</label>
 					<label class="field">
-						<span>WARC size <small class="muted">(bytes)</small></span>
+						<span>WARC size <small>(bytes)</small></span>
 						<input name="warcMaxSize" type="text" value="5368709120" spellcheck="false">
 					</label>
 				</div>
 				<div class="row">
 					<label class="field">
-						<span>User-Agent <small class="muted">(default: Firefox on Windows)</small></span>
+						<span>User-Agent <small>(default: Firefox on Windows)</small></span>
 						<input name="ua" type="text" spellcheck="false">
 					</label>
 					<label class="field">
@@ -107,14 +114,13 @@
 					</label>
 				</div>
 				<label class="field wide">
-					<span>Other options <small class="muted">(as on the command line, such as <code>--wpull-args="--tries=5"</code> or <code>--ia-item=NAME</code>)</small></span>
+					<span>Other options <small>(as on the command line, such as <code>--wpull-args="--tries=5"</code>)</small></span>
 					<input name="extra" type="text" spellcheck="false">
 				</label>
 			</details>
 
-			<div class="preview">
-				<span class="muted">Command</span>
-				<code id="preview"></code>
+			<div class="log-window command-preview" aria-label="Command">
+				<div class="line line-stdout" id="preview"></div>
 			</div>
 			<p class="error" id="start-error" hidden></p>
 			<div class="buttons">
@@ -123,8 +129,87 @@
 		</form>
 	</section>
 
-	<section class="panel" aria-labelledby="resume-title">
-		<h2 id="resume-title">Resume a crawl</h2>
+	<section class="job-card panel" aria-labelledby="ia-title">
+		<div class="job-header">
+			<h2 class="job-url" id="ia-title">archive.org</h2>
+			<span class="job-info" id="ia-keys">Keys: checking…</span>
+		</div>
+		<details id="ia-login">
+			<summary>Log in to archive.org</summary>
+			<p class="note">The keys are saved to <code id="ia-save-path">…</code>, where <code>gs-ia-upload login</code> saves them, and are used by every crawl and upload after this.</p>
+			<form id="ia-login-form" class="row" autocomplete="off">
+				<label class="field">
+					<span>Email address</span>
+					<input name="email" type="email" autocomplete="username">
+				</label>
+				<label class="field">
+					<span>Password</span>
+					<input name="password" type="password" autocomplete="current-password">
+				</label>
+				<div class="buttons end"><button type="submit" class="btn">Log in</button></div>
+			</form>
+			<form id="ia-keys-form" class="row" autocomplete="off">
+				<label class="field">
+					<span>or S3 access key <small>(from <a href="https://archive.org/account/s3.php" target="_blank" rel="noreferrer">archive.org/account/s3.php</a>)</small></span>
+					<input name="access" type="text" spellcheck="false">
+				</label>
+				<label class="field">
+					<span>S3 secret key</span>
+					<input name="secret" type="password" autocomplete="off">
+				</label>
+				<div class="buttons end"><button type="submit" class="btn">Save keys</button></div>
+			</form>
+			<p class="error" id="ia-login-error" hidden></p>
+		</details>
+
+		<form id="ia-settings" autocomplete="off">
+			<p class="note">For crawls started with “Upload to archive.org”, and for the Upload button of finished crawls. Empty fields get grab-site's defaults. The item, title, description and subjects may hold <kbd>{domain}</kbd> <kbd>{url}</kbd> <kbd>{date}</kbd> <kbd>{time}</kbd> <kbd>{datetime}</kbd> <kbd>{id}</kbd> <kbd>{id8}</kbd> <kbd>{warc_name}</kbd>.</p>
+			<div class="row">
+				<label class="field">
+					<span>Item</span>
+					<input name="item" type="text" placeholder="web-crawl-{domain}-{datetime}" spellcheck="false">
+				</label>
+				<label class="field">
+					<span>Collections <small>(separated by spaces)</small></span>
+					<input name="collections" type="text" placeholder="opensource_media" spellcheck="false">
+				</label>
+			</div>
+			<div class="row">
+				<label class="field">
+					<span>Title</span>
+					<input name="title" type="text" placeholder="Web Crawl {domain} {date} {time}">
+				</label>
+				<label class="field">
+					<span>Subjects <small>(separated by commas)</small></span>
+					<input name="subjects" type="text" placeholder="Web Crawl, {domain}">
+				</label>
+			</div>
+			<div class="row">
+				<label class="field">
+					<span>Description</span>
+					<input name="description" type="text" placeholder="Web crawl of {url} on {date} {time}">
+				</label>
+				<label class="field">
+					<span>Media type</span>
+					<input name="mediatype" type="text" placeholder="web" spellcheck="false">
+				</label>
+			</div>
+			<fieldset class="checks">
+				<legend>Upload</legend>
+				<label><input type="checkbox" name="warc" checked> The WARCs</label>
+				<label><input type="checkbox" name="meta" checked> The meta WARC (the crawl log)</label>
+				<label><input type="checkbox" name="cdx" checked> The CDX index</label>
+				<label><input type="checkbox" name="atEnd"> Wait until the crawl is over</label>
+				<label><input type="checkbox" name="derive"> Derive the item after the last upload</label>
+				<label><input type="checkbox" name="deleteAfterUpload"> Delete each local file once uploaded</label>
+			</fieldset>
+		</form>
+	</section>
+
+	<section class="job-card panel" aria-labelledby="resume-title">
+		<div class="job-header">
+			<h2 class="job-url" id="resume-title">Resume or upload a crawl</h2>
+		</div>
 		<form id="resume-crawl" autocomplete="off">
 			<div class="row">
 				<label class="field">
@@ -132,47 +217,49 @@
 					<input name="dir" type="text" required spellcheck="false">
 				</label>
 				<label class="field">
-					<span>Options to repeat <small class="muted">(--level, --ua, ... are not remembered)</small></span>
+					<span>Options to repeat <small>(--level, --ua, ... are not remembered)</small></span>
 					<input name="extra" type="text" spellcheck="false">
 				</label>
 			</div>
 			<p class="error" id="resume-error" hidden></p>
 			<div class="buttons">
-				<button type="submit" class="btn">Resume</button>
+				<button type="submit" class="btn" value="resume">Resume</button>
+				<button type="submit" class="btn" value="upload" title="Upload the files not uploaded yet, with the archive.org settings above">Upload to archive.org</button>
 			</div>
 		</form>
 	</section>
 
-	<section aria-labelledby="crawls-title">
-		<h2 id="crawls-title">Crawls</h2>
-		<p class="muted" id="no-crawls">No crawls started from this page yet.</p>
-		<div id="jobs"></div>
-	</section>
+	<p class="muted none-yet" id="no-crawls">No crawls or uploads started from this page yet.</p>
+	<div id="logs"></div>
 </main>
 
 <template id="job-template">
-	<article class="job panel">
-		<header class="job-head">
-			<span class="state"></span>
-			<h3 class="label"></h3>
-			<div class="job-buttons">
+	<article class="job-card">
+		<div class="job-header">
+			<span class="job-info">
+				<span class="job-url label"></span>
+				<span class="status"></span>
+			</span>
+			<span class="job-tools">
 				<button type="button" class="btn" data-action="stop" title="Stop after the current downloads, like ctrl-c">Stop</button>
 				<button type="button" class="btn danger" data-action="kill" title="Stop right away">Kill</button>
+				<button type="button" class="btn" data-action="upload" title="Upload the files not uploaded yet, with the archive.org settings above">Upload to archive.org</button>
 				<button type="button" class="btn" data-action="resume" title="Run the crawl again with --resume">Resume</button>
 				<button type="button" class="btn" data-action="dismiss" title="Remove from this list">Dismiss</button>
-			</div>
-		</header>
-		<dl class="facts">
-			<dt>Directory</dt><dd><code class="dir"></code></dd>
-			<dt>Command</dt><dd><code class="command"></code></dd>
-		</dl>
+				<span class="job-ident"></span>
+			</span>
+		</div>
+		<div class="job-facts">
+			<span class="muted">in</span> <code class="dir"></code><br>
+			<code class="command"></code>
+		</div>
 		<p class="error job-error" hidden></p>
 		<details class="controls">
 			<summary>Ignores, delay and concurrency</summary>
-			<p class="muted">Changes take effect in the running crawl within a few seconds. Ignores are regular expressions, one per line.</p>
+			<p class="note">Changes take effect in the running crawl within a few seconds. Ignores are regular expressions, one per line.</p>
 			<div class="row">
 				<label class="field">
-					<span>Delay <small class="muted">(ms, or MIN-MAX)</small></span>
+					<span>Delay <small>(ms, or MIN-MAX)</small></span>
 					<input name="delay" type="text" spellcheck="false">
 				</label>
 				<label class="field">
@@ -189,7 +276,7 @@
 				<span class="muted saved" hidden>Saved</span>
 			</div>
 		</details>
-		<pre class="log" tabindex="0" aria-label="Crawl output"></pre>
+		<div class="log-window log" tabindex="0" aria-label="Output"></div>
 	</article>
 </template>
 </body>

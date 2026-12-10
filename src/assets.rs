@@ -46,6 +46,9 @@ pub static ASSETS: &[Asset] = &[
 pub static GUI_ASSETS: &[Asset] = &[
     asset!("/", "gui.html", HTML),
     asset!("/favicon.ico", "favicon.ico", "image/x-icon"),
+    // The dashboard's look, shared rather than copied.
+    asset!("/dashboard/dashboard.css", "dashboard/dashboard.css", CSS),
+    asset!("/dashboard/theme.js", "dashboard/theme.js", JS),
     asset!("/gui/gui.css", "gui/gui.css", CSS),
     asset!("/gui/app.js", "gui/app.js", JS),
     asset!("/gui/args.js", "gui/args.js", JS),
