@@ -109,7 +109,7 @@ jobs:
           Copy-Item README.md, LICENSE, extra_docs/pause_resume_grab_sites.ps1 $name
           Compress-Archive -Path $name -DestinationPath "$name.zip"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@main
         with:
           name: grab-site-${{ matrix.target }}
           path: |
@@ -129,7 +129,7 @@ jobs:
       GH_REPO: ${{ github.repository }}
       TAG: ${{ needs.prepare.outputs.tag }}
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@main
         with:
           pattern: grab-site-*
           path: dist
