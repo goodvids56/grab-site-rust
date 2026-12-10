@@ -67,6 +67,7 @@ jobs:
         run: |
           docker run --rm grab-site:ci --version
           docker run --rm --entrypoint gs-dump-urls grab-site:ci --help
+          docker run --rm --entrypoint gs-ia-upload grab-site:ci --help
           docker run --rm --entrypoint gs-server grab-site:ci --version
 
       - name: Push image

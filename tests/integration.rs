@@ -617,3 +617,430 @@ fn server_exits_when_port_is_busy() {
     assert_eq!(out.status.code(), Some(1));
     assert!(String::from_utf8_lossy(&out.stderr).contains("Cannot listen on"));
 }
+
+const GS_IA_UPLOAD: &str = env!("CARGO_BIN_EXE_gs-ia-upload");
+
+#[derive(Clone, Debug)]
+struct IaPut {
+    path: String,
+    headers: HashMap<String, String>,
+    body: Vec<u8>,
+}
+
+type IaPuts = Arc<Mutex<Vec<IaPut>>>;
+
+/// A fake archive.org: S3 PUTs are recorded, and POST /login accepts
+/// me@example.com / hunter2 and returns the keys LOGINAK / LOGINSK.
+fn start_fake_ia() -> (String, IaPuts) {
+    let puts: IaPuts = Arc::default();
+    let p = puts.clone();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async move {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            tx.send(listener.local_addr().unwrap()).unwrap();
+            let app = axum::Router::new()
+                .fallback(|State(puts): State<IaPuts>, req: Request| async move {
+                    let method = req.method().clone();
+                    let path = req.uri().path().to_string();
+                    let headers = req
+                        .headers()
+                        .iter()
+                        .map(|(k, v)| (k.to_string(), v.to_str().unwrap_or("").to_string()))
+                        .collect();
+                    let body = axum::body::to_bytes(req.into_body(), usize::MAX)
+                        .await
+                        .unwrap()
+                        .to_vec();
+                    if method == "POST" && path == "/login" {
+                        let form = String::from_utf8_lossy(&body);
+                        let json = if form.contains("email=me%40example.com")
+                            && form.contains("password=hunter2")
+                        {
+                            r#"{"success":true,"values":{"s3":{"access":"LOGINAK","secret":"LOGINSK"}}}"#
+                        } else {
+                            r#"{"success":false,"values":{"reason":"account_bad_password"}}"#
+                        };
+                        return Response::new(Body::from(json));
+                    }
+                    puts.lock().unwrap().push(IaPut {
+                        path,
+                        headers,
+                        body,
+                    });
+                    Response::new(Body::empty())
+                })
+                .with_state(p);
+            axum::serve(listener, app).await.unwrap();
+        });
+    });
+    (format!("http://{}", rx.recv().unwrap()), puts)
+}
+
+/// A command with no archive.org settings from the person running the tests.
+fn ia_command(bin: &str, home: &Path, ia: &str) -> Command {
+    let mut c = Command::new(bin);
+    for var in [
+        "IA_ACCESS_KEY",
+        "IA_SECRET_KEY",
+        "IA_EMAIL",
+        "IA_PASSWORD",
+        "IA_CONFIG_FILE",
+        "XDG_CONFIG_HOME",
+    ] {
+        c.env_remove(var);
+    }
+    c.env("HOME", home)
+        .env("USERPROFILE", home)
+        .env("GRAB_SITE_IA_S3_URL", ia)
+        .env("GRAB_SITE_IA_LOGIN_URL", format!("{ia}/login"));
+    c
+}
+
+fn gunzip(data: &[u8]) -> String {
+    let mut s = Vec::new();
+    flate2::read::MultiGzDecoder::new(data)
+        .read_to_end(&mut s)
+        .unwrap();
+    String::from_utf8_lossy(&s).into_owned()
+}
+
+#[test]
+fn crawl_uploads_to_archive_org() {
+    let (site, _hits) = start_site(0);
+    let (ia, puts) = start_fake_ia();
+    let work = tempfile::tempdir().unwrap();
+    let finished = work.path().join("finished");
+    std::fs::create_dir(&finished).unwrap();
+    let port = free_port();
+    let out = ia_command(GRAB_SITE, work.path(), &ia)
+        // Log in with an email address and password.
+        .env("IA_EMAIL", "me@example.com")
+        .env("IA_PASSWORD", "hunter2")
+        .env("GRAB_SITE_PORT", port.to_string())
+        .current_dir(work.path())
+        .args([
+            "--dir",
+            "crawl",
+            "--no-sitemaps",
+            "--warc-max-size=1",
+            "--finished-warc-dir",
+            finished.to_str().unwrap(),
+            "--upload-to-ia",
+            "--ia-item",
+            "test crawl_{domain}_{id8}",
+            "--ia-collection=test_collection",
+            "--ia-title=Crawl of {domain}",
+            "--ia-subject=one",
+            "--ia-subject=two",
+            "--ia-meta=language:eng",
+            "--ia-derive",
+            "--ia-delete-after-upload",
+            "--id=0123456789abcdef",
+            &site,
+        ])
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    // The test site has a 404 and a 500, so wpull's exit code is 8.
+    assert_eq!(out.status.code(), Some(8), "{stdout}{stderr}");
+    assert!(stdout.contains("All uploads finished"), "{stdout}{stderr}");
+
+    let puts = puts.lock().unwrap().clone();
+    let names: Vec<&str> = puts
+        .iter()
+        .map(|p| p.path.rsplit('/').next().unwrap())
+        .collect();
+    let item = "test-crawl_127.0.0.1_01234567";
+    for p in &puts {
+        assert!(p.path.starts_with(&format!("/{item}/")), "{}", p.path);
+        assert_eq!(p.headers["authorization"], "LOW LOGINAK:LOGINSK");
+        assert_eq!(p.headers["content-length"], p.body.len().to_string());
+        assert_eq!(p.headers["x-archive-meta-collection"], "test_collection");
+        assert_eq!(p.headers["x-archive-meta-title"], "Crawl of 127.0.0.1");
+        assert_eq!(p.headers["x-archive-meta01-subject"], "one");
+        assert_eq!(p.headers["x-archive-meta02-subject"], "two");
+        assert_eq!(p.headers["x-archive-meta-language"], "eng");
+        assert_eq!(p.headers["x-archive-meta-mediatype"], "web");
+    }
+    // Several segments (--warc-max-size=1), then the meta WARC, then the CDX,
+    // which alone asks for a derive.
+    let n = names.len();
+    assert!(n >= 4, "{names:?}");
+    assert!(names[..n - 2].iter().all(|n| n.ends_with(".warc.gz")));
+    assert!(names[n - 2].ends_with("-meta.warc.gz"), "{names:?}");
+    assert!(names[n - 1].ends_with(".cdx"), "{names:?}");
+    for p in &puts[..n - 1] {
+        assert_eq!(p.headers["x-archive-queue-derive"], "0");
+    }
+    assert_eq!(puts[n - 1].headers["x-archive-queue-derive"], "1");
+
+    let warcs: String = puts[..n - 2].iter().map(|p| gunzip(&p.body)).collect();
+    assert!(
+        warcs.contains("second page"),
+        "the crawl's WARCs were uploaded"
+    );
+    assert!(
+        !warcs.contains("hunter2"),
+        "the password is not in the WARCs"
+    );
+    assert!(gunzip(&puts[n - 2].body).contains("urn:X-grab-site:log"));
+
+    assert_eq!(
+        std::fs::read_to_string(work.path().join("crawl/ia_item")).unwrap(),
+        format!("{item}\n")
+    );
+    assert!(!puts[0].headers.contains_key("x-archive-meta03-subject"));
+    assert_eq!(
+        puts[0].headers["x-archive-meta-scanner"],
+        "https://github.com/goodvids56/grab-site-rust"
+    );
+    // Uploaded files were deleted and recorded.
+    assert_eq!(std::fs::read_dir(&finished).unwrap().count(), 0);
+    let recorded = std::fs::read_to_string(work.path().join("crawl/ia_uploaded")).unwrap();
+    assert_eq!(recorded.lines().collect::<Vec<_>>(), names);
+}
+
+#[test]
+fn archive_org_option_errors_fail_before_creating_dir() {
+    let (ia, puts) = start_fake_ia();
+    let work = tempfile::tempdir().unwrap();
+    let cases: &[(&[&str], &str)] = &[
+        (&["--ia-title=x"], "only with --upload-to-ia"),
+        (&["--upload-to-ia"], "no archive.org credentials"),
+        (
+            &["--upload-to-ia", "--ia-item={nope}"],
+            "unknown placeholder",
+        ),
+        (
+            &["--upload-to-ia", "--ia-config=missing.ini"],
+            "missing.ini",
+        ),
+    ];
+    for (args, message) in cases {
+        let out = ia_command(GRAB_SITE, work.path(), &ia)
+            .current_dir(work.path())
+            .args(["--dir", "d"])
+            .args(*args)
+            .arg("http://e.com/")
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(1), "{args:?}: {stderr}");
+        assert!(stderr.contains(message), "{args:?}: {stderr}");
+        assert!(!work.path().join("d").exists(), "{args:?} created DIR");
+    }
+    let out = ia_command(GRAB_SITE, work.path(), &ia)
+        .current_dir(work.path())
+        .env("IA_EMAIL", "me@example.com")
+        .env("IA_PASSWORD", "wrong")
+        .args(["--dir", "d", "--upload-to-ia", "http://e.com/"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("wrong password"));
+    assert!(!work.path().join("d").exists());
+    assert!(puts.lock().unwrap().is_empty());
+}
+
+#[test]
+fn gs_ia_upload_login_then_upload() {
+    let (ia, puts) = start_fake_ia();
+    let home = tempfile::tempdir().unwrap();
+    let out = ia_command(GS_IA_UPLOAD, home.path(), &ia)
+        .env("IA_EMAIL", "me@example.com")
+        .env("IA_PASSWORD", "hunter2")
+        .arg("login")
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let config = home.path().join(".config/internetarchive/ia.ini");
+    let text = std::fs::read_to_string(&config).unwrap();
+    assert!(
+        text.contains("[s3]") && text.contains("access = LOGINAK"),
+        "{text}"
+    );
+
+    let a = home.path().join("a.warc.gz");
+    let b = home.path().join("b.cdx");
+    std::fs::write(&a, "aaa").unwrap();
+    std::fs::write(&b, "bbb").unwrap();
+    let upload = |env_keys: bool| {
+        let mut c = ia_command(GS_IA_UPLOAD, home.path(), &ia);
+        if env_keys {
+            c.env("IA_ACCESS_KEY", "ENVAK")
+                .env("IA_SECRET_KEY", "ENVSK");
+        }
+        let out = c
+            .args([
+                "upload",
+                "--ia-item=my-item",
+                "--ia-meta=title:My files",
+                "--ia-derive",
+            ])
+            .arg(&a)
+            .arg(&b)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    };
+    upload(false);
+    upload(true);
+    let puts = puts.lock().unwrap().clone();
+    assert_eq!(puts.len(), 4);
+    let paths: Vec<&str> = puts.iter().map(|p| p.path.as_str()).collect();
+    assert_eq!(
+        paths,
+        [
+            "/my-item/a.warc.gz",
+            "/my-item/b.cdx",
+            "/my-item/a.warc.gz",
+            "/my-item/b.cdx"
+        ]
+    );
+    assert_eq!(puts[0].headers["authorization"], "LOW LOGINAK:LOGINSK");
+    assert_eq!(puts[2].headers["authorization"], "LOW ENVAK:ENVSK");
+    assert_eq!(puts[0].body, b"aaa");
+    assert_eq!(puts[0].headers["x-archive-meta-title"], "My files");
+    assert_eq!(puts[0].headers["x-archive-queue-derive"], "0");
+    assert_eq!(puts[1].headers["x-archive-queue-derive"], "1");
+    assert!(a.exists(), "kept without --ia-delete-after-upload");
+}
+
+#[test]
+fn resume_uploads_segments_of_the_interrupted_run() {
+    let (site, hits) = start_site(30);
+    let (ia, puts) = start_fake_ia();
+    let puts_handle = puts.clone();
+    let work = tempfile::tempdir().unwrap();
+    let port = free_port();
+    let dir = work.path().join("crawl");
+    let start = format!("{site}many/0");
+    let mut child = ia_command(GRAB_SITE, work.path(), &ia)
+        .env("GRAB_SITE_PORT", port.to_string())
+        .current_dir(work.path())
+        .args([
+            "--concurrency=1",
+            "--delay=50",
+            "--no-sitemaps",
+            "--warc-max-size=1",
+            "--dir=crawl",
+            &start,
+        ])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    wait_for("some progress", || hits.lock().unwrap().len() >= 5);
+    std::fs::write(dir.join("stop"), "").unwrap();
+    assert_eq!(child.wait().unwrap().code(), Some(0));
+    let mut before: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n.ends_with(".warc.gz") && !n.contains("-meta."))
+        .collect();
+    before.sort();
+    assert!(before.len() >= 2, "{before:?}");
+
+    let out = ia_command(GRAB_SITE, work.path(), &ia)
+        .env("GRAB_SITE_PORT", port.to_string())
+        .env("IA_ACCESS_KEY", "AK")
+        .env("IA_SECRET_KEY", "SK")
+        .current_dir(work.path())
+        .args([
+            "--resume",
+            "--dir=crawl",
+            "--warc-max-size=1",
+            "--upload-to-ia",
+            "--ia-files=warc",
+            "--ia-upload-at-end",
+        ])
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(0), "{stdout}");
+    assert!(
+        stdout.contains("was not uploaded by the interrupted run"),
+        "{stdout}"
+    );
+    let puts = puts.lock().unwrap().clone();
+    // The default item: web-crawl-{domain}-{datetime}, remembered in DIR.
+    let item = std::fs::read_to_string(dir.join("ia_item")).unwrap();
+    let item = item.trim();
+    let datetime = item.strip_prefix("web-crawl-127.0.0.1-").unwrap_or("");
+    assert!(
+        datetime.len() == 14 && datetime.bytes().all(|b| b.is_ascii_digit()),
+        "{item}"
+    );
+    let (d, t) = (&datetime[..8], &datetime[8..]);
+    let date = format!("{}-{}-{}", &d[..4], &d[4..6], &d[6..]);
+    let time = format!("{}:{}:{}", &t[..2], &t[2..4], &t[4..]);
+    let h = &puts[0].headers;
+    assert_eq!(h["x-archive-meta-collection"], "opensource_media");
+    assert_eq!(
+        h["x-archive-meta-title"],
+        format!("Web Crawl 127.0.0.1 {date} {time}")
+    );
+    assert_eq!(
+        h["x-archive-meta-description"],
+        format!("Web crawl of {start} on {date} {time}")
+    );
+    assert_eq!(h["x-archive-meta01-subject"], "Web Crawl");
+    assert_eq!(h["x-archive-meta02-subject"], "127.0.0.1");
+    assert_eq!(
+        h["x-archive-meta-scanner"],
+        "https://github.com/goodvids56/grab-site-rust"
+    );
+    assert_eq!(h["x-archive-meta-date"], date);
+    let names: Vec<String> = puts
+        .iter()
+        .map(|p| {
+            p.path
+                .strip_prefix(&format!("/{item}/"))
+                .unwrap()
+                .to_string()
+        })
+        .collect();
+    // The earlier segments come first, then this run's; only WARCs (--ia-files).
+    assert_eq!(names[..before.len()], before[..], "{names:?}");
+    assert!(names.len() > before.len());
+    assert!(
+        names
+            .iter()
+            .all(|n| n.ends_with(".warc.gz") && !n.contains("-meta."))
+    );
+    let mut unique = names.clone();
+    unique.sort();
+    unique.dedup();
+    assert_eq!(unique.len(), names.len(), "{names:?}");
+
+    // Resuming again keeps uploading into the item remembered in DIR/ia_item.
+    std::fs::write(dir.join("ia_item"), "remembered-item\n").unwrap();
+    let before = puts.len();
+    let out = ia_command(GRAB_SITE, work.path(), &ia)
+        .env("GRAB_SITE_PORT", port.to_string())
+        .env("IA_ACCESS_KEY", "AK")
+        .env("IA_SECRET_KEY", "SK")
+        .current_dir(work.path())
+        .args(["--resume", "--dir=crawl", "--upload-to-ia"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    let puts = puts_handle.lock().unwrap().clone();
+    assert!(puts.len() > before);
+    assert!(
+        puts[before..]
+            .iter()
+            .all(|p| p.path.starts_with("/remembered-item/"))
+    );
+}

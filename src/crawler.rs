@@ -67,6 +67,47 @@ pub struct CrawlConfig {
     pub engine: EngineArgs,
     pub ws_url: String,
     pub command_line: String,
+    /// Upload finished files to archive.org.
+    pub upload: Option<IaUpload>,
+}
+
+/// How to upload a crawl's files to archive.org.
+#[derive(Clone, Debug)]
+pub struct IaUpload {
+    pub uploader: Arc<crate::ia::Uploader>,
+    pub files: crate::cli::IaFiles,
+    /// Upload nothing until the crawl is over.
+    pub at_end: bool,
+}
+
+/// WARC segments of warc_name, in dirs, that are not listed in uploaded:
+/// finished by an interrupted run but not uploaded yet.
+fn unuploaded_segments(dirs: &[&Path], warc_name: &str, uploaded: &[String]) -> Vec<PathBuf> {
+    let mut found = Vec::new();
+    for dir in dirs {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let Some(rest) = name
+                .strip_prefix(warc_name)
+                .and_then(|r| r.strip_prefix('-'))
+            else {
+                continue;
+            };
+            let seq = rest
+                .strip_suffix(".warc.gz")
+                .or_else(|| rest.strip_suffix(".warc"));
+            let is_segment =
+                seq.is_some_and(|n| n.len() == 5 && n.bytes().all(|b| b.is_ascii_digit()));
+            if is_segment && !uploaded.contains(&name) {
+                found.push(entry.path());
+            }
+        }
+    }
+    found.sort_by_key(|p| p.file_name().map(|n| n.to_os_string()));
+    found
 }
 
 /// Which URLs the crawl may recurse into.
@@ -1085,6 +1126,39 @@ async fn run_crawl_inner(cfg: CrawlConfig) -> anyhow::Result<i32> {
         ),
     ];
     warcinfo.extend(cfg.engine.warc_headers.iter().cloned());
+
+    // Segments uploaded (and maybe deleted) by an earlier run keep their numbers.
+    let uploaded_record = cf(&dir, crate::ia::UPLOADED_FILE);
+    let uploaded = crate::ia::read_uploaded(&uploaded_record);
+    let uploads = cfg.upload.as_ref().map(|u| {
+        log::info!("Uploading to archive.org item {}", u.uploader.details_url());
+        let queue = crate::ia::UploadQueue::start(
+            u.uploader.clone(),
+            Some(uploaded_record.clone()),
+            u.at_end,
+        );
+        if cfg.resume && u.files.warc {
+            let mut dirs = vec![dir.as_path()];
+            if let Some(d) = &cfg.finished_warc_dir {
+                dirs.push(d);
+            }
+            for path in unuploaded_segments(&dirs, &cfg.warc_name, &uploaded) {
+                log::info!("{} was not uploaded by the interrupted run", path.display());
+                let _ = queue.sender().send(path);
+            }
+        }
+        queue
+    });
+    let upload = cfg.upload.clone();
+    let notify = match (&cfg.upload, &uploads) {
+        (Some(u), Some(queue)) => Some(crate::warc::FinishedFiles {
+            tx: queue.sender(),
+            warc: u.files.warc,
+            meta: u.files.meta,
+            cdx: u.files.cdx,
+        }),
+        _ => None,
+    };
     let warc = WarcWriter::open(WarcConfig {
         prefix: dir.join(&cfg.warc_name),
         max_size: cfg.warc_max_size,
@@ -1092,6 +1166,8 @@ async fn run_crawl_inner(cfg: CrawlConfig) -> anyhow::Result<i32> {
         cdx: true,
         move_to: cfg.finished_warc_dir.clone(),
         warcinfo,
+        notify,
+        taken_names: uploaded,
     })?;
 
     let cookies = CookieJar::new();
@@ -1234,15 +1310,25 @@ async fn run_crawl_inner(cfg: CrawlConfig) -> anyhow::Result<i32> {
     // Windows, ctrl-break and closing the console) stops now.
     let force = Arc::new(Notify::new());
     let forced = Arc::new(AtomicBool::new(false));
+    // Set once the crawl is over and only uploads are left: then ctrl-c
+    // stops the uploads too.
+    let only_uploading = Arc::new(AtomicBool::new(false));
     {
         let dir = dir.clone();
         let force = force.clone();
         let forced = forced.clone();
+        let only_uploading = only_uploading.clone();
         tokio::spawn(async move {
             let Ok(mut signals) = StopSignals::new() else {
                 return;
             };
             while let Some(request) = signals.recv().await {
+                let request = match request {
+                    StopRequest::Graceful(name) if only_uploading.load(Ordering::SeqCst) => {
+                        StopRequest::Now(name)
+                    }
+                    r => r,
+                };
                 match request {
                     StopRequest::Graceful(name) => {
                         log::info!("{name} received; stopping after in-progress downloads");
@@ -1309,7 +1395,13 @@ async fn run_crawl_inner(cfg: CrawlConfig) -> anyhow::Result<i32> {
     let log_path = cf(&dir, "wpull.log");
     let finish = {
         let warc = crawl.warc.clone();
-        tokio::task::spawn_blocking(move || warc.lock().unwrap().finish(Some(&log_path))).await
+        tokio::task::spawn_blocking(move || {
+            let mut warc = warc.lock().unwrap();
+            let result = warc.finish(Some(&log_path));
+            warc.stop_reporting();
+            result
+        })
+        .await
     };
     if let Ok(Err(e)) | Err(e) = finish.map_err(std::io::Error::other) {
         log::error!("Cannot finish the WARC files: {e}");
@@ -1318,7 +1410,46 @@ async fn run_crawl_inner(cfg: CrawlConfig) -> anyhow::Result<i32> {
     if let Err(e) = std::fs::write(cf(&dir, "cookies.txt"), crawl.cookies.to_netscape()) {
         log::error!("Cannot save cookies: {e}");
     }
-    let code = crawl.errors.exit_code();
+    let mut code = crawl.errors.exit_code();
+    if let (Some(queue), Some(upload)) = (uploads, &upload) {
+        let item = &upload.uploader.options.item;
+        let retry_hint = format!(
+            "run grab-site --resume --upload-to-ia (with the same --ia-* options) on {}, or upload them with gs-ia-upload upload --ia-item {item} FILE...",
+            dir.display()
+        );
+        let failed = if forced.load(Ordering::SeqCst) {
+            queue.abort();
+            None
+        } else {
+            only_uploading.store(true, Ordering::SeqCst);
+            log::info!("Waiting for the uploads to archive.org to finish (ctrl-c to stop them)");
+            tokio::select! {
+                failed = queue.finish() => Some(failed),
+                _ = force.notified() => None,
+            }
+        };
+        match failed {
+            None => log::warn!("Uploads to archive.org were stopped; to finish them, {retry_hint}"),
+            Some(failed) if failed.is_empty() => {
+                log::info!("All uploads finished: {}", upload.uploader.details_url())
+            }
+            Some(failed) => {
+                log::error!(
+                    "{} file(s) could not be uploaded to archive.org: {}",
+                    failed.len(),
+                    failed
+                        .iter()
+                        .map(|p| p.display().to_string())
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                );
+                log::error!("To try again, {retry_hint}");
+                if code == 0 {
+                    code = 1;
+                }
+            }
+        }
+    }
     log::info!("");
     log::info!("Finished grab {ident} {start_url} with exit code {code}");
     log::info!("Output is in directory:\n{}", dir.display());

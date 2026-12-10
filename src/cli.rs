@@ -186,9 +186,150 @@ pub struct Args {
     )]
     pub permanent_error_status_codes: String,
 
+    /// Upload the finished WARC files, the meta WARC holding the crawl log,
+    /// and the CDX index to an item on archive.org, like ArchiveBot does.
+    /// Each WARC is uploaded as soon as it is finished, while the crawl goes
+    /// on.  The archive.org keys come from IA_ACCESS_KEY and IA_SECRET_KEY,
+    /// from a login with IA_EMAIL and IA_PASSWORD, or from the file saved by
+    /// `gs-ia-upload login`; see the README.
+    #[arg(long, help_heading = "archive.org upload")]
+    pub upload_to_ia: bool,
+
+    /// Wait until the crawl is over before uploading anything, instead of
+    /// uploading each WARC as soon as it is finished.
+    #[arg(long, help_heading = "archive.org upload")]
+    pub ia_upload_at_end: bool,
+
+    /// Comma-separated list of the files to upload: "warc" (the crawl's
+    /// WARCs), "meta" (the meta WARC holding the crawl log) and "cdx" (the
+    /// index).
+    #[arg(long, value_name = "LIST", default_value = "warc,meta,cdx",
+          value_parser = ia_files_arg, help_heading = "archive.org upload")]
+    pub ia_files: IaFiles,
+
+    #[command(flatten, next_help_heading = "archive.org upload")]
+    pub ia: IaArgs,
+
     /// URLs to crawl.
     #[arg(value_name = "START_URL")]
     pub start_url: Vec<String>,
+}
+
+/// Which of a crawl's files --upload-to-ia uploads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct IaFiles {
+    pub warc: bool,
+    pub meta: bool,
+    pub cdx: bool,
+}
+
+fn ia_files_arg(s: &str) -> Result<IaFiles, String> {
+    let mut files = IaFiles {
+        warc: false,
+        meta: false,
+        cdx: false,
+    };
+    for part in s.split(',').map(str::trim).filter(|p| !p.is_empty()) {
+        match part {
+            "warc" => files.warc = true,
+            "meta" => files.meta = true,
+            "cdx" => files.cdx = true,
+            other => {
+                return Err(format!(
+                    "unknown file kind {other:?}; use warc, meta and cdx"
+                ));
+            }
+        }
+    }
+    if !(files.warc || files.meta || files.cdx) {
+        return Err("name at least one of warc, meta and cdx".into());
+    }
+    Ok(files)
+}
+
+fn ia_meta_arg(s: &str) -> Result<(String, String), String> {
+    crate::ia::parse_meta(s)
+}
+
+fn ia_tries_arg(s: &str) -> Result<u32, String> {
+    s.parse::<u32>()
+        .ok()
+        .filter(|n| (1..=1000).contains(n))
+        .ok_or_else(|| format!("{s:?} is not a number from 1 to 1000"))
+}
+
+/// Options for uploading to archive.org, shared by grab-site (as --ia-*)
+/// and gs-ia-upload.  ITEM, TITLE, DESCRIPTION, SUBJECT and the values of
+/// --ia-meta may hold the placeholders {url} (the start URL), {domain} (its
+/// host name), {date} (the date the crawl started, YYYY-MM-DD, UTC), {time}
+/// (the time it started, HH:MM:SS, UTC), {datetime} (both together,
+/// YYYYMMDDHHMMSS), {id} (the crawl id), {id8} (its first 8 characters) and
+/// {warc_name} (the WARC files' base name).
+#[derive(clap::Args, Debug, Clone, Default, PartialEq)]
+pub struct IaArgs {
+    /// The archive.org item to upload into, created if it does not exist;
+    /// may hold placeholders (default for grab-site:
+    /// "web-crawl-{domain}-{datetime}").  Characters that identifiers can't
+    /// hold become '-'.  A resumed crawl keeps the item it started with.
+    #[arg(long = "ia-item", value_name = "ITEM")]
+    pub item: Option<String>,
+
+    /// Put a new item in this collection instead of opensource_media;
+    /// repeat for several.  Only some collections are added to the Wayback
+    /// Machine.
+    #[arg(long = "ia-collection", value_name = "NAME")]
+    pub collection: Vec<String>,
+
+    /// The item's title (default: "Web Crawl {domain} {date} {time}").
+    #[arg(long = "ia-title", value_name = "TITLE")]
+    pub title: Option<String>,
+
+    /// The item's description (default: "Web crawl of {url} on {date}
+    /// {time}").
+    #[arg(long = "ia-description", value_name = "TEXT")]
+    pub description: Option<String>,
+
+    /// A subject (keyword) of the item; repeat for several.  Replaces the
+    /// default subjects, "Web Crawl" and "{domain}".
+    #[arg(long = "ia-subject", value_name = "SUBJECT")]
+    pub subject: Vec<String>,
+
+    /// The item's media type (default: web).
+    #[arg(long = "ia-mediatype", value_name = "TYPE")]
+    pub mediatype: Option<String>,
+
+    /// Set any other metadata field of a new item, as KEY:VALUE; repeat for
+    /// several, or for several values of one key.  Replaces the default
+    /// value of the same key (such as scanner, which is grab-site's page).
+    #[arg(long = "ia-meta", value_name = "KEY:VALUE", value_parser = ia_meta_arg)]
+    pub meta: Vec<(String, String)>,
+
+    /// Ask archive.org to derive the item (index the WARCs) after the last
+    /// upload.
+    #[arg(long = "ia-derive")]
+    pub derive: bool,
+
+    /// Delete each local file once it has been uploaded.
+    #[arg(long = "ia-delete-after-upload")]
+    pub delete_after_upload: bool,
+
+    /// Try each upload this many times before giving up (default: 10).
+    /// The wait between tries starts at 30 seconds and doubles each time, up
+    /// to 10 minutes.
+    #[arg(long = "ia-tries", value_name = "NUM", value_parser = ia_tries_arg)]
+    pub tries: Option<u32>,
+
+    /// Read the archive.org keys from this ia.ini-style file instead of the
+    /// environment or the default config file.
+    #[arg(long = "ia-config", value_name = "FILE")]
+    pub config: Option<String>,
+}
+
+impl IaArgs {
+    /// Whether any of these options was given.
+    pub fn any_given(&self) -> bool {
+        *self != IaArgs::default()
+    }
 }
 
 impl Args {

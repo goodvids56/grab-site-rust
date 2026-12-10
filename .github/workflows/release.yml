@@ -94,7 +94,7 @@ jobs:
         run: |
           name="grab-site-${TAG}-${{ matrix.target }}"
           mkdir "$name"
-          cp target/${{ matrix.target }}/release/{grab-site,gs-server,gs-dump-urls} README.md LICENSE "$name/"
+          cp target/${{ matrix.target }}/release/{grab-site,gs-server,gs-dump-urls,gs-ia-upload} README.md LICENSE "$name/"
           tar czf "$name.tar.gz" "$name"
 
       - name: Package (Windows)
@@ -103,7 +103,7 @@ jobs:
         run: |
           $name = "grab-site-$env:TAG-${{ matrix.target }}"
           New-Item -ItemType Directory $name | Out-Null
-          foreach ($bin in 'grab-site', 'gs-server', 'gs-dump-urls') {
+          foreach ($bin in 'grab-site', 'gs-server', 'gs-dump-urls', 'gs-ia-upload') {
             Copy-Item "target/${{ matrix.target }}/release/$bin.exe" $name
           }
           Copy-Item README.md, LICENSE, extra_docs/pause_resume_grab_sites.ps1 $name

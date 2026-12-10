@@ -10,7 +10,7 @@ COPY assets ./assets
 COPY ignore_sets ./ignore_sets
 RUN cargo build --release --locked \
  && mkdir /out \
- && cp target/release/grab-site target/release/gs-server target/release/gs-dump-urls /out/
+ && cp target/release/grab-site target/release/gs-server target/release/gs-dump-urls target/release/gs-ia-upload /out/
 
 # ---- runtime stage ----
 FROM debian:trixie-slim
