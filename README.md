@@ -32,8 +32,8 @@ grab-site will manage to crawl a site with ~10M pages.
 Note: if you have any problems whatsoever installing or getting grab-site to run,
 please [file an issue](https://github.com/goodvids56/grab-site-rust/issues) - thank you!
 
-grab-site 4 is written in Rust. It is three self-contained programs
-(`grab-site`, `gs-server` and `gs-dump-urls`) with no runtime dependencies:
+grab-site 4 is written in Rust. It is four self-contained programs
+(`grab-site`, `gs-server`, `gs-dump-urls` and `gs-ia-upload`) with no runtime dependencies:
 no Python, no libxml2, no re2. The dashboard, ignore sets and default cookies are
 compiled into the binaries. It crawls about 30-40 times faster than grab-site 3,
 with less than half the memory (see [BENCHMARKS.md](BENCHMARKS.md)).
@@ -53,6 +53,7 @@ of wpull; crawl directories made by grab-site 3 can still be resumed and inspect
   - [`grab-site` options, ordered by importance](#grab-site-options-ordered-by-importance)
   - [Warnings](#warnings)
   - [Tips for specific websites](#tips-for-specific-websites)
+- [Uploading to archive.org](#uploading-to-archiveorg)
 - [Changing ignores during the crawl](#changing-ignores-during-the-crawl)
 - [Inspecting the URL queue](#inspecting-the-url-queue)
 - [Preventing a crawl from queuing any more URLs](#preventing-a-crawl-from-queuing-any-more-urls)
@@ -72,16 +73,16 @@ Install a pre-built binary
 
 Download the archive for your platform (Linux x86_64 or aarch64, macOS on Apple
 silicon, Windows x86_64) from the [releases page](https://github.com/goodvids56/grab-site-rust/releases),
-then put the three programs on your `PATH`:
+then put the four programs on your `PATH`:
 
 ```
 tar xzf grab-site-*.tar.gz
-cp grab-site-*/grab-site grab-site-*/gs-server grab-site-*/gs-dump-urls ~/.local/bin/
+cp grab-site-*/grab-site grab-site-*/gs-server grab-site-*/gs-dump-urls grab-site-*/gs-ia-upload ~/.local/bin/
 ```
 
 On Windows, extract the `.zip` (in PowerShell: `Expand-Archive grab-site-*.zip`)
-and add the folder holding `grab-site.exe`, `gs-server.exe` and
-`gs-dump-urls.exe` to your `PATH`, or run them from that folder.
+and add the folder holding `grab-site.exe`, `gs-server.exe`,
+`gs-dump-urls.exe` and `gs-ia-upload.exe` to your `PATH`, or run them from that folder.
 
 
 Build from source (Linux, macOS, Windows)
@@ -96,7 +97,7 @@ install) for the bundled SQLite and LMDB. Then, as a **non-root** user:
 cargo install --locked --git https://github.com/goodvids56/grab-site-rust
 ```
 
-This puts `grab-site`, `gs-server` and `gs-dump-urls` in `~/.cargo/bin`
+This puts `grab-site`, `gs-server`, `gs-dump-urls` and `gs-ia-upload` in `~/.cargo/bin`
 (`%USERPROFILE%\.cargo\bin` on Windows), which rustup adds to your `PATH`.
 
 
@@ -128,7 +129,7 @@ Run with Docker
 
 A prebuilt image is published to the GitHub Container Registry
 (`ghcr.io/goodvids56/grab-site-rust`) from the `master` branch; version tags are
-published too.  It includes `grab-site`, `gs-server` and `gs-dump-urls`.
+published too.  It includes `grab-site`, `gs-server`, `gs-dump-urls` and `gs-ia-upload`.
 
 Crawl output goes in the container's `/data` directory, so mount a host
 directory there.  The container runs as UID 1000, so make sure that user can
@@ -218,7 +219,8 @@ as `ignores` and `delay` are kept as you last edited them.
 
 `START_URL`, `--input-file` and `--id` are read from `DIR`, so do not pass them.
 Options that are not stored in `DIR` (`--level`, `--page-requisites-level`,
-`--ua`, `--warc-max-size`, `--wpull-args`, `--finished-warc-dir`, ...) must be
+`--ua`, `--warc-max-size`, `--wpull-args`, `--finished-warc-dir`, the
+`--upload-to-ia` options, ...) must be
 repeated if you used non-default values.  Crawls started before `--resume`
 existed can be resumed too, as long as `DIR` still has its `wpull.db` and a `.cdx` file.
 
@@ -376,6 +378,104 @@ grab-site.  It has an autoscroll feature and you can download the WARCs.
 Keep in mind that scrolling `twitter.com/user` returns a maximum of 3200 tweets,
 while a [from:user](https://twitter.com/search?q=from%3Ainternetarchive&src=typd&f=realtime&qf=off&lang=en)
 query can return more.
+
+
+
+Uploading to archive.org
+---
+
+Like [ArchiveBot](https://wiki.archiveteam.org/index.php/ArchiveBot), grab-site
+can upload its WARCs to an item on the [Internet Archive](https://archive.org/).
+Add `--upload-to-ia`:
+
+```
+grab-site --upload-to-ia https://example.com/
+```
+
+Each WARC is uploaded as soon as it is finished (every `--warc-max-size` bytes),
+while the crawl goes on; when the crawl is over, the last WARC, the meta WARC
+holding the crawl log, and the CDX index follow.  grab-site waits for the
+uploads before it exits; press ctrl-c to stop waiting.  Uploads are tried again
+after network errors and archive.org's "slow down" answers.  Uploaded files are
+listed in `DIR/ia_uploaded`.  If uploads were interrupted, `grab-site --resume
+--upload-to-ia` (with the same `--ia-*` options) uploads the WARCs that were
+missed, and `gs-ia-upload upload` can upload any file by hand.
+
+### Logging in
+
+grab-site uses your archive.org account's S3 keys, which you can see at
+<https://archive.org/account/s3.php>.  It looks for them in this order:
+
+1.	the file given with `--ia-config FILE`;
+2.	the `IA_ACCESS_KEY` and `IA_SECRET_KEY` environment variables;
+3.	the `IA_EMAIL` and `IA_PASSWORD` environment variables, with which it
+	logs in to archive.org to fetch the keys;
+4.	the config file of the [`ia` tool](https://archive.org/developers/internetarchive/),
+	`$IA_CONFIG_FILE`, `~/.config/internetarchive/ia.ini`, `~/.config/ia.ini`
+	or `~/.ia`.  If you already ran `ia configure`, nothing else is needed.
+
+The easiest way is to log in once with your email address and password:
+
+```
+gs-ia-upload login
+```
+
+which asks for them and saves the keys to `~/.config/internetarchive/ia.ini`
+(readable only by you).  Keys and passwords are never taken from the command
+line, because grab-site records its command line in every WARC.
+
+grab-site finds the keys (logging in if needed) before it creates `DIR`, so
+missing keys or a wrong password fail right away.  Keys that are present but
+wrong are only noticed at the first upload; the crawl's files are then kept,
+and the error says how to upload them later.
+
+### Choosing the item and its metadata
+
+| Option | Effect |
+| --- | --- |
+| `--ia-item ITEM` | The item to upload into, created if needed (default `grab-site_{warc_name}`). |
+| `--ia-collection NAME` | Put the new item in a collection; repeat for several. |
+| `--ia-title TITLE` | The title (default `grab-site: {url} ({date})`). |
+| `--ia-description TEXT` | The description (default names the start URL, date and crawl id). |
+| `--ia-subject SUBJECT` | Add a subject (keyword); repeat for several. |
+| `--ia-mediatype TYPE` | The media type (default `web`). |
+| `--ia-meta KEY:VALUE` | Any other metadata field; repeat for several values. Replaces the default of the same key. |
+| `--ia-files LIST` | Which files to upload: any of `warc`, `meta` and `cdx` (default all three). |
+| `--ia-upload-at-end` | Upload nothing until the crawl is over. |
+| `--ia-derive` | Ask archive.org to derive (index) the item after the last upload. |
+| `--ia-delete-after-upload` | Delete each local file once it is uploaded, to save disk space. |
+| `--ia-tries NUM` | Tries per file before giving up (default 10; waits start at 30 s and double, up to 10 minutes). |
+| `--ia-config FILE` | Read the keys from this ia.ini-style file. |
+
+`--ia-item`, `--ia-title` and `--ia-description` may hold these placeholders:
+`{url}` (the start URL), `{host}` (its host name), `{date}` (the crawl's date,
+`YYYY-MM-DD`), `{id}` (the crawl id), `{id8}` (its first 8 characters) and
+`{warc_name}` (the WARC files' base name).  In `--ia-item`, characters that
+identifiers can't hold become `-`.  For example:
+
+```
+grab-site --upload-to-ia --ia-item 'mysite-crawl-{host}-{date}' \
+    --ia-title 'Crawl of {host}' --ia-subject 'web crawl' --ia-subject '{host}' \
+    --ia-meta language:eng --ia-delete-after-upload https://example.com/
+```
+
+Metadata is set when the first upload creates the item; later uploads to an
+existing item don't change it.
+
+Note that items in your own account are not added to the Wayback Machine:
+only uploads to collections approved by archive.org are.  The WARCs can still
+be downloaded and replayed (see
+[Viewing the content in your WARC archives](#viewing-the-content-in-your-warc-archives)).
+
+### `gs-ia-upload`
+
+`gs-ia-upload upload` uploads files you already have, such as the WARCs in a
+`--finished-warc-dir`.  It takes the same `--ia-*` options; `--ia-item` is
+required:
+
+```
+gs-ia-upload upload --ia-item my-item --ia-collection my_collection DIR/*.warc.gz DIR/*.cdx
+```
 
 
 

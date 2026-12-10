@@ -29,6 +29,20 @@ pub struct WarcConfig {
     pub move_to: Option<PathBuf>,
     /// The warcinfo record's fields.
     pub warcinfo: Vec<(String, String)>,
+    /// Where to report each finished file (e.g. for uploading).
+    pub notify: Option<FinishedFiles>,
+    /// File names that must not be reused for new segments even though no
+    /// such file exists any more (e.g. uploaded and deleted).
+    pub taken_names: Vec<String>,
+}
+
+/// Which finished files to report, and the channel to report them on.
+#[derive(Clone, Debug)]
+pub struct FinishedFiles {
+    pub tx: tokio::sync::mpsc::UnboundedSender<PathBuf>,
+    pub warc: bool,
+    pub meta: bool,
+    pub cdx: bool,
 }
 
 /// One HTTP request and response, ready to be written.
@@ -134,6 +148,11 @@ impl WarcWriter {
         if path.exists() {
             return true;
         }
+        if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+            if self.cfg.taken_names.iter().any(|t| t == name) {
+                return true;
+            }
+        }
         match (&self.cfg.move_to, path.file_name()) {
             (Some(dir), Some(name)) => dir.join(name).exists(),
             _ => false,
@@ -220,11 +239,25 @@ impl WarcWriter {
         if let Some(f) = self.file.take() {
             f.sync_all()?;
             drop(f);
-            if let Some(dir) = &self.cfg.move_to {
-                move_file(&self.path, dir)?;
-            }
+            let path = match &self.cfg.move_to {
+                Some(dir) => move_file(&self.path, dir)?,
+                None => self.path.clone(),
+            };
+            self.report(path, |n| n.warc);
         }
         Ok(())
+    }
+
+    /// Report no more finished files, so the receiver sees the end.
+    pub fn stop_reporting(&mut self) {
+        self.cfg.notify = None;
+    }
+
+    fn report(&self, path: PathBuf, wanted: impl Fn(&FinishedFiles) -> bool) {
+        if let Some(n) = self.cfg.notify.as_ref().filter(|n| wanted(n)) {
+            // The receiver is gone only if uploads were abandoned.
+            let _ = n.tx.send(path);
+        }
     }
 
     fn journal_path(&self) -> PathBuf {
@@ -353,17 +386,24 @@ impl WarcWriter {
             self.write_record(&mut f, &headers, &mut &data[..], data.len() as u64)?;
             f.sync_all()?;
             drop(f);
-            if let Some(dir) = &self.cfg.move_to {
-                move_file(&meta, dir)?;
-            }
+            let meta = match &self.cfg.move_to {
+                Some(dir) => move_file(&meta, dir)?,
+                None => meta,
+            };
+            self.report(meta, |n| n.meta);
         }
         if let Some(mut cdx) = self.cdx.take() {
             cdx.flush()?;
-            drop(cdx);
-            if let Some(dir) = &self.cfg.move_to {
-                move_file(&self.cdx_path(), dir)?;
-            }
+            let file = cdx.into_inner().map_err(|e| e.into_error())?;
+            file.sync_all()?;
+            drop(file);
+            let cdx = match &self.cfg.move_to {
+                Some(dir) => move_file(&self.cdx_path(), dir)?,
+                None => self.cdx_path(),
+            };
+            self.report(cdx, |n| n.cdx);
         }
+        self.stop_reporting();
         Ok(())
     }
 }
@@ -429,6 +469,8 @@ mod tests {
             cdx: true,
             move_to: None,
             warcinfo: vec![("software".into(), "test".into())],
+            notify: None,
+            taken_names: Vec::new(),
         }
     }
 
@@ -510,6 +552,37 @@ mod tests {
         assert!(dir.path().join("crawl-00001.warc.gz").exists());
         let cdx = std::fs::read_to_string(dir.path().join("crawl.cdx")).unwrap();
         assert_eq!(cdx.lines().count(), 3, "one header, two entries: {cdx}");
+    }
+
+    #[test]
+    fn reports_finished_files_and_skips_taken_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let log = dir.path().join("log");
+        std::fs::write(&log, "log text").unwrap();
+        let mut cfg = config(dir.path(), 1);
+        // crawl-00000 was uploaded and deleted in an earlier run.
+        cfg.taken_names = vec!["crawl-00000.warc.gz".into()];
+        cfg.notify = Some(FinishedFiles {
+            tx,
+            warc: true,
+            meta: false,
+            cdx: true,
+        });
+        let mut w = WarcWriter::open(cfg).unwrap();
+        write_one(&mut w, dir.path(), "http://e.com/a", b"x");
+        write_one(&mut w, dir.path(), "http://e.com/b", b"y");
+        w.finish(Some(&log)).unwrap();
+        drop(w);
+        let mut got = Vec::new();
+        while let Some(p) = rx.blocking_recv() {
+            got.push(p.file_name().unwrap().to_string_lossy().into_owned());
+        }
+        assert_eq!(
+            got,
+            vec!["crawl-00001.warc.gz", "crawl-00002.warc.gz", "crawl.cdx"]
+        );
+        assert!(dir.path().join("crawl-meta.warc.gz").exists());
     }
 
     #[test]

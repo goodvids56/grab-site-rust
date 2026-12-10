@@ -295,6 +295,9 @@ async fn run(mut args: Args, explicit: Explicit) -> Result<i32, Fatal> {
     let permanent_error_codes =
         parse_status_codes(&args.permanent_error_status_codes).map_err(Fatal)?;
     let engine: EngineArgs = crate::cli::parse_engine_args(&args.wpull_args).map_err(Fatal)?;
+    if !args.upload_to_ia && (args.ia.any_given() || args.ia_upload_at_end) {
+        fatal!("The --ia-* options take effect only with --upload-to-ia");
+    }
 
     let mut input_file = args.input_file.clone();
     let id: String;
@@ -388,6 +391,38 @@ async fn run(mut args: Args, explicit: Explicit) -> Result<i32, Fatal> {
         (id, name, claim)
     };
 
+    // Find the archive.org keys before anything is created, so a missing key
+    // or a failed login doesn't leave a half-made DIR behind.
+    let upload = if args.upload_to_ia {
+        let date = crate::ia::date_from_warc_name(&warc_name_)
+            .unwrap_or_else(|| chrono::Utc::now().format("%Y-%m-%d").to_string());
+        let vars = crate::ia::ItemVars {
+            url: claim_start_url.clone(),
+            date,
+            id: id.clone(),
+            warc_name: warc_name_.clone(),
+        };
+        let item = crate::ia::item_identifier(args.ia.item.as_deref(), &vars)
+            .map_err(|e| Fatal(format!("--ia-item: {e}")))?;
+        let meta = crate::ia::item_metadata(&args.ia, &vars).map_err(Fatal)?;
+        let creds = crate::ia::resolve_credentials(args.ia.config.as_deref().map(Path::new))
+            .await
+            .map_err(|e| Fatal(format!("--upload-to-ia: {e}")))?;
+        let options = crate::ia::upload_options(&args.ia, item, meta);
+        let uploader = crate::ia::Uploader::new(creds, options).map_err(Fatal)?;
+        log::info!(
+            "Finished files will be uploaded to {}",
+            uploader.details_url()
+        );
+        Some(crate::crawler::IaUpload {
+            uploader: std::sync::Arc::new(uploader),
+            files: args.ia_files,
+            at_end: args.ia_upload_at_end,
+        })
+    } else {
+        None
+    };
+
     let working_dir = absolute(args.dir.as_deref().unwrap_or(&warc_name_));
     let temp_dir = working_dir.join("temp");
 
@@ -478,6 +513,7 @@ async fn run(mut args: Args, explicit: Explicit) -> Result<i32, Fatal> {
         engine,
         ws_url: crate::dashboard_client::server_url(&ws_host, &ports),
         command_line: std::env::args().collect::<Vec<_>>().join(" "),
+        upload,
     };
     Ok(run_crawl(config).await)
 }

@@ -17,6 +17,7 @@ pub mod dump_urls;
 pub mod dupes;
 pub mod dupespotter;
 pub mod http;
+pub mod ia;
 pub mod ignores;
 pub mod links;
 pub mod server;
