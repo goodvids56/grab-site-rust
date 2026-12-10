@@ -1,9 +1,5 @@
 .git
 .github
-.venv
-**/__pycache__
-*.egg-info
-build
-dist
+target
 images
 tests

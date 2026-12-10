@@ -1,7 +1,7 @@
 // Run with: node --test tests/js/
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { forEachJsonMessage } from "../../src/libgrabsite/dashboard/queue.js";
+import { forEachJsonMessage } from "../../assets/dashboard/queue.js";
 
 describe("forEachJsonMessage", () => {
   test("a message that is not JSON does not stop the later messages in its batch", () => {

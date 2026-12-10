@@ -6,7 +6,7 @@ grab-site
 grab-site is an easy preconfigured web crawler designed for backing up websites.
 Give grab-site a URL and it will recursively crawl the site and write
 [WARC files](https://www.archiveteam.org/index.php?title=The_WARC_Ecosystem).
-Internally, grab-site uses [a fork](https://github.com/ArchiveTeam/ludios_wpull) of
+grab-site 4 is a Rust rewrite with its own crawl engine; earlier versions used
 [wpull](https://github.com/chfoo/wpull) for crawling.
 
 grab-site gives you
@@ -18,7 +18,7 @@ grab-site gives you
 	This allows you to skip the crawling of junk URLs that would
 	otherwise prevent your crawl from ever finishing.  See below.
 
-*	an extensively tested default ignore set ([global](https://github.com/ArchiveTeam/grab-site/blob/master/libgrabsite/ignore_sets/global))
+*	an extensively tested default ignore set ([global](ignore_sets/global))
 	as well as additional (optional) ignore sets for forums, reddit, etc.
 
 *	duplicate page detection: links are not followed on pages whose
@@ -32,21 +32,22 @@ grab-site will manage to crawl a site with ~10M pages.
 Note: if you have any problems whatsoever installing or getting grab-site to run,
 please [file an issue](https://github.com/ArchiveTeam/grab-site/issues) - thank you!
 
-The installation methods below are the only ones supported in our GitHub issues.
-Please do not modify the installation steps unless you really know what you're
-doing, with both Python packaging and your operating system. grab-site runs
-on a specific version of Python (3.12, 3.13 or 3.14) and with specific dependency versions.
-Python 3.15 is not supported yet because there is no pre-built wheel for `google-re2` for Python 3.15.
+grab-site 4 is written in Rust. It is three self-contained programs
+(`grab-site`, `gs-server` and `gs-dump-urls`) with no runtime dependencies:
+no Python, no libxml2, no re2. The dashboard, ignore sets and default cookies are
+compiled into the binaries. It crawls about 30-40 times faster than grab-site 3,
+with less than half the memory (see [BENCHMARKS.md](BENCHMARKS.md)).
+grab-site 3 and earlier were written in Python on top
+of wpull; crawl directories made by grab-site 3 can still be resumed and inspected
+(see [Upgrading from grab-site 3](#upgrading-from-grab-site-3)).
 
 **Contents**
 
-- [Install on Ubuntu 24.04 or newer, Debian 13 (trixie) or newer](#install-on-ubuntu-2404-or-newer-debian-13-trixie-or-newer)
-- [Install on NixOS](#install-on-nixos)
-- [Install on another distribution lacking Python 3.12](#install-on-another-distribution-lacking-python-312)
+- [Install a pre-built binary](#install-a-pre-built-binary)
+- [Build from source (Linux, macOS, WSL)](#build-from-source-linux-macos-wsl)
 - [Run with Docker](#run-with-docker)
-- [Install on macOS](#install-on-macos)
-- [Install on Windows 10 (WSL only)](#install-on-windows-10-wsl-only)
 - [Upgrade an existing install](#upgrade-an-existing-install)
+- [Upgrading from grab-site 3](#upgrading-from-grab-site-3)
 - [Usage](#usage)
   - [`grab-site` options, ordered by importance](#grab-site-options-ordered-by-importance)
   - [Warnings](#warnings)
@@ -59,97 +60,42 @@ Python 3.15 is not supported yet because there is no pre-built wheel for `google
 - [Viewing the content in your WARC archives](#viewing-the-content-in-your-warc-archives)
 - [Inspecting WARC files in the terminal](#inspecting-warc-files-in-the-terminal)
 - [Automatically pausing grab-site processes when free disk is low](#automatically-pausing-grab-site-processes-when-free-disk-is-low)
+- [Development](#development)
 - [Thanks](#thanks)
 - [Help](#help)
 
 
 
-Install on Ubuntu 24.04 or newer, Debian 13 (trixie) or newer
+Install a pre-built binary
 ---
 
-grab-site requires Python 3.12, 3.13 or 3.14. Python 3.15 is not supported yet
-because there is no pre-built wheel for `google-re2` for Python 3.15. Ubuntu 24.04 ships Python 3.12 and
-Debian 13 ships Python 3.13, so the system Python is used directly.
-
-1.	On Debian, use `su` to become root if `sudo` is not configured to give you access.
-
-	```
-	sudo apt-get update
-	sudo apt-get install --no-install-recommends \
-	    wget ca-certificates git build-essential libssl-dev zlib1g-dev \
-	    libbz2-dev libreadline-dev libsqlite3-dev libffi-dev libxml2-dev \
-	    libxslt1-dev libre2-dev pkg-config python3 python3-dev python3-venv
-	```
-
-2.	As a **non-root** user:
-
-	```
-	python3 -m venv ~/gs-venv
-	~/gs-venv/bin/pip install --no-binary lxml --upgrade git+https://github.com/ArchiveTeam/grab-site
-	```
-
-	**Why lxml is built from source:** lxml has pre-built wheels on PyPI, but
-	grab-site's html5-parser dependency is compiled against the system libxml2 and
-	calls it directly. lxml must be built against that same libxml2, not against
-	the copy bundled in its wheel. `--no-binary lxml` forces that source build.
-
-	The source build needs the libxml2 and libxslt development packages (installed
-	in step 1) and `pkg-config`. If the build fails, check that
-	`pkg-config --modversion libxml-2.0` and `pkg-config --modversion libxslt`
-	both print a version.
-
-	The same applies to the uv install below (`--no-binary-package lxml`) and to the
-	macOS sections, which set `PKG_CONFIG_PATH` to Homebrew's libxml2.
-
-3.	Add this to your `~/.bashrc` or `~/.zshrc`:
-
-	```
-	PATH="$PATH:$HOME/gs-venv/bin"
-	```
-
-	and then restart your shell (e.g. by opening a new terminal tab/window).
-
-
-Alternatively, install with [uv](https://docs.astral.sh/uv/) instead of steps 2 and 3.
-As a **non-root** user:
+Download the archive for your platform (Linux x86_64 or aarch64, macOS on Apple
+silicon) from the [releases page](https://github.com/ArchiveTeam/grab-site/releases),
+then put the three programs on your `PATH`:
 
 ```
-curl -LsSf https://astral.sh/uv/install.sh | sh
+tar xzf grab-site-*.tar.gz
+cp grab-site-*/grab-site grab-site-*/gs-server grab-site-*/gs-dump-urls ~/.local/bin/
 ```
 
-Then restart your shell (so `uv` is on your `PATH`) and run:
 
-```
-uv tool install --python=3.12 --no-binary-package lxml git+https://github.com/ArchiveTeam/grab-site/
-```
-
-`uv tool install` puts the `grab-site` commands in `~/.local/bin`, which the uv
-installer adds to your `PATH`.
-
-
-Install on NixOS
+Build from source (Linux, macOS, WSL)
 ---
 
-grab-site was removed from nixpkgs master; 23.05 is the last release to contain grab-site.
+Install Rust with [rustup](https://rustup.rs/) (Rust 1.85 or newer), and a C
+compiler (`build-essential` on Debian/Ubuntu, the Xcode command line tools on
+macOS) for the bundled SQLite and LMDB. Then, as a **non-root** user:
 
 ```
-nix-env -f https://github.com/NixOS/nixpkgs/archive/release-23.05.tar.gz -iA grab-site
+cargo install --locked --git https://github.com/ArchiveTeam/grab-site
 ```
 
-or, if you are using profiles (ie when you have flakes enabled):
+This puts `grab-site`, `gs-server` and `gs-dump-urls` in `~/.cargo/bin`, which
+rustup adds to your `PATH`.
 
-```
-nix profile install nixpkgs/release-22.11#grab-site
-```
-
-
-Install on another distribution lacking Python 3.12
----
-
-After installing [uv](https://docs.astral.sh/uv/), you can run
-```
-uv tool install --python=3.12 --no-binary-package lxml git+https://github.com/ArchiveTeam/grab-site/
-```
+On Windows, use WSL: grab-site relies on POSIX signals for stopping crawls, and
+the sample pause/resume script in `extra_docs/` is bash. Install Ubuntu from the
+Microsoft Store, then follow the steps above inside it.
 
 
 Run with Docker
@@ -157,8 +103,7 @@ Run with Docker
 
 A prebuilt image is published to the GitHub Container Registry
 (`ghcr.io/archiveteam/grab-site`) from the `master` branch; version tags are
-published too.  It runs on Python 3.14 and includes `grab-site`, `gs-server` and
-`gs-dump-urls`.
+published too.  It includes `grab-site`, `gs-server` and `gs-dump-urls`.
 
 Crawl output goes in the container's `/data` directory, so mount a host
 directory there.  The container runs as UID 1000, so make sure that user can
@@ -202,269 +147,32 @@ stop a crawl gracefully, run it with `-it` and press ctrl-c.  `docker stop`
 sends SIGTERM, which stops the crawl immediately instead.
 
 
-Install on macOS
----
-
-On OS X 10.10 - macOS 11:
-
-1.	Run `locale` in your terminal.  If the output includes "UTF-8", you
-	are all set.  If it does not, your terminal is misconfigured and grab-site
-	will fail to start.  This can be corrected with:
-
-	-	Terminal.app: Preferences... -> Profiles -> Advanced -> **check** Set locale environment variables on startup
-
-	-	iTerm2: Preferences... -> Profiles -> Terminal -> Environment -> **check** Set locale variables automatically
-
-### Using Homebrew (**Intel Mac**)
-
-For M1 Macs, use the next section instead of this one.
-
-2.	Install Homebrew using the install step on https://brew.sh/
-
-3.	Run:
-
-	```
-	brew update
-	brew install python@3.12 libxslt re2 pkg-config
-	/usr/local/opt/python@3.12/bin/python3 -m venv ~/gs-venv
-	PKG_CONFIG_PATH="/usr/local/opt/libxml2/lib/pkgconfig" ~/gs-venv/bin/pip install --no-binary lxml --upgrade git+https://github.com/ArchiveTeam/grab-site
-	```
-
-4.	To put the `grab-site` binaries in your PATH, add this to your `~/.zshrc` (macOS 10.15, 11+) or `~/.bash_profile` (earlier):
-
-	```
-	PATH="$PATH:$HOME/gs-venv/bin"
-	```
-
-	and then restart your shell (e.g. by opening a new terminal tab/window).
-
-### Using Homebrew (**M1 Mac**)
-
-2.	Install Homebrew using the install step on https://brew.sh/
-
-	If you already have a Homebrew install at `/usr/local`, you may need to first remove that old Intel-based Homebrew install.
-
-3.	Run:
-
-	```
-	brew update
-	brew install python@3.12 libxslt re2 pkg-config
-	/opt/homebrew/opt/python@3.12/bin/python3 -m venv ~/gs-venv
-	PKG_CONFIG_PATH="/opt/homebrew/opt/libxml2/lib/pkgconfig" ~/gs-venv/bin/pip install --no-binary lxml --upgrade git+https://github.com/ArchiveTeam/grab-site
-	```
-
-4.	To put the `grab-site` binaries in your PATH, add this to your `~/.zshrc` (macOS 10.15, 11+) or `~/.bash_profile` (earlier):
-
-	```
-	PATH="$PATH:$HOME/gs-venv/bin"
-	```
-
-	and then restart your shell (e.g. by opening a new terminal tab/window).
-
-
-
-Install on Windows 10 (WSL only)
----
-
-Native Windows (outside WSL) is not supported. grab-site is only developed and
-tested on Linux and macOS. It relies on POSIX signals for stopping and pausing
-crawls, and the sample pause/resume script in `extra_docs/` is bash. The
-steps below install a Linux environment inside Windows with WSL.
-
-**How lxml affects native Windows:** pre-built lxml wheels exist for Windows, but
-html5-parser has to be compiled against a libxml2 installed on the machine, and lxml
-has to match it. html5-parser's build script (`unix_build.py`) has a Windows branch,
-but it still looks up libxml2 through `pkg-config` unless the `LIBXML_INCLUDE_DIRS`
-and `LIBXML_LIB_DIRS` environment variables are set. That means a native Windows install
-needs a libxml2 development build and a matching lxml source build, configured by hand.
-The WSL steps below avoid this, because the Linux instructions with `pkg-config` apply
-unchanged. Native Windows has not been tested this way.
-
-On Windows 10 Fall Creators Update (1703) or newer:
-
-1. Start menu -> search "feature" -> Turn Windows features on or off
-
-2. Scroll down, check "Windows Subsystem for Linux" and click OK.
-
-3. Wait for install and click "Restart now"
-
-4. Start menu -> Store
-
-5. Search for "Ubuntu" in the store and install Ubuntu (publisher: Canonical Group Limited).
-
-6. Start menu -> Ubuntu
-
-7. Wait for install and create a user when prompted.
-
-8. Follow the [Ubuntu 24.04 or newer, Debian 13 (trixie) or newer](#install-on-ubuntu-2404-or-newer-debian-13-trixie-or-newer) steps.
-
-
 
 Upgrade an existing install
 ---
 
-To update grab-site, simply run the `~/gs-venv/bin/pip install ...` or
-`nix-env ...` command used to install it originally (see above).
+Download a newer release, or run the `cargo install` command above again.
 
 After upgrading, stop `gs-server` with `kill` or ctrl-c, then start it again.
 Existing `grab-site` crawls will automatically reconnect to the new server.
 
 
 
-Usage
+Upgrading from grab-site 3
 ---
 
-First, start the dashboard with:
+The crawl directory layout is unchanged: the URL queue is still `DIR/wpull.db`
+(same schema), the duplicate page database is still the LMDB `DIR/dupes_db`, and
+the control files are the same. So `gs-dump-urls` reads grab-site 3 crawls, and
+`grab-site --resume` continues them. `gs-server` speaks the same protocol, so a
+grab-site 4 dashboard shows grab-site 3 crawls and the other way around.
 
-```
-gs-server
-```
+What changed:
 
-and point your browser to http://127.0.0.1:29000/
-
-Note: gs-server listens only on 127.0.0.1 by default.  To reach the dashboard
-from another machine, e.g. over a LAN, start it with
-`GRAB_SITE_INTERFACE=0.0.0.0 gs-server`.  The dashboard has no authentication,
-so anyone who can reach the port can add events to it.
-
-Then, start as many crawls as you want with:
-
-```
-grab-site 'URL'
-```
-
-Do this inside tmux unless they're very short crawls.
-
-grab-site outputs WARCs, logs, and control files to a new subdirectory in the
-directory from which you launched `grab-site`, referred to here as "DIR".
-(Use `ls -lrt` to find it.)
-
-You can pass multiple `URL` arguments to include them in the same crawl,
-whether they are on the same domain or different domains entirely.
-
-warcprox users: [warcprox](https://github.com/internetarchive/warcprox) breaks the
-dashboard's WebSocket; please make your browser skip the proxy for whichever
-host/IP you're using to reach the dashboard.
-
-### `grab-site` options, ordered by importance
-
-Options can come before or after the URL.
-
-*	`--1`: grab just `URL` and its page requisites, without recursing.
-
-*	`--igsets=IGSET1,IGSET2`: use ignore sets `IGSET1` and `IGSET2`.
-
-	Ignore sets are used to avoid requesting junk URLs using a pre-made set of
-	regular expressions.  See [the full list of available ignore sets](https://github.com/ArchiveTeam/grab-site/tree/master/libgrabsite/ignore_sets).
-
-	The [global](https://github.com/ArchiveTeam/grab-site/blob/master/libgrabsite/ignore_sets/global)
-	ignore set is implied and enabled unless `--no-global-igset` is used.
-
-	The ignore sets can be changed during the crawl by editing the `DIR/igsets` file.
-
-*	`--no-global-igset`: don't add the [global](https://github.com/ArchiveTeam/grab-site/blob/master/libgrabsite/ignore_sets/global) ignore set.
-
-*	`--no-offsite-links`: avoid following links to a depth of 1 on other domains.
-
-	grab-site always grabs page requisites (e.g. inline images and stylesheets), even if
-	they are on other domains.  By default, grab-site also grabs linked pages to a depth
-	of 1 on other domains.  To turn off this behavior, use `--no-offsite-links`.
-
-	Using `--no-offsite-links` may prevent all kinds of useful images, video, audio, downloads,
-	etc from being grabbed, because these are often hosted on a CDN or subdomain, and
-	thus would otherwise not be included in the recursive crawl.
-
-*	`-i` / `--input-file`: Load list of URLs-to-grab from a local file or from a
-	URL; like `wget -i`.  File must be a newline-delimited list of URLs.
-	Combine with `--1` to avoid a recursive crawl on each URL.
-
-*	`--igon`: Print all URLs being ignored to the terminal and dashboard.  Can be
-	changed during the crawl by `touch`ing or `rm`ing the `DIR/igoff` file.
-	This is slower because it needs to find the specific regexp to blame.
-
-*	`--no-video`: Skip the download of videos by both mime type and file extension.
-	Skipped videos are logged to `DIR/skipped_videos`.  Can be
-	changed during the crawl by `touch`ing or `rm`ing the `DIR/video` file.
-
-*	`--no-sitemaps`: don't queue URLs from `sitemap.xml` at the root of the site.
-
-*	`--max-content-length=N`: Skip the download of any response that claims a
-	Content-Length larger than `N`.  (default: -1, don't skip anything).
-	Skipped URLs are logged to `DIR/skipped_max_content_length`.  Can be changed
-	during the crawl by editing the `DIR/max_content_length` file.
-
-*	`--no-dupespotter`: Disable dupespotter, a plugin that skips the extraction
-	of links from pages that look like duplicates of earlier pages.  Disable this
-	for sites that are directory listings, because they frequently trigger false
-	positives.
-
-	The dupespotter keeps its digests in `DIR/dupes_db`, an LMDB database that
-	is opened without fsync (`sync=False`, `metasync=False`) for speed.  After a
-	hard crash of the machine (power loss, kernel panic; killing the process is
-	fine) that database may be corrupt, which would also stop `--resume` from continuing the crawl.  If
-	that happens, delete `DIR/dupes_db` and resume; the crawl then starts
-	deduplicating from scratch.
-
-*	`--concurrency=N`: Use `N` connections to fetch in parallel (default: 2).
-	Can be changed during the crawl by editing the `DIR/concurrency` file.
-
-*	`--delay=N`: Wait `N` milliseconds (default: 0) between requests on each concurrent fetcher.
-	Can be a range like X-Y to use a random delay between X and Y.  Can be changed during
-	the crawl by editing the `DIR/delay` file.
-
-*	`--import-ignores`: Copy this file to to `DIR/ignores` before the crawl begins.
-
-*	`--warc-max-size=BYTES`: Try to limit each WARC file to around `BYTES` bytes
-	before rolling over to a new WARC file (default: 5368709120, which is 5GiB).
-	Note that the resulting WARC files may be drastically larger if there are very
-	large responses.
-
-*	`--level=N`: recurse `N` levels instead of `inf` levels.
-
-*	`--page-requisites-level=N`: recurse page requisites `N` levels instead of `5` levels.
-
-*	`--ua=STRING`: Send User-Agent: `STRING` instead of pretending to be Firefox on Windows.
-
-*	`--id=ID`: Use id `ID` for the crawl instead of a random 128-bit id. This must be unique for every crawl.
-
-*	`--dir=DIR`: Put control files, temporary files, and unfinished WARCs in `DIR`,
-	which must not exist yet or must be empty; use `--resume` to continue a crawl in it
-	(default: a directory name based on the URL, date, and first 8 characters of the id).
-
-*	`--resume`: resume an interrupted crawl in the existing directory given by
-	`--dir`. The URL queue, control files (ignores, delay, etc.) and WARC progress
-	are reused, and `START_URL`/`--input-file`/`--id` are read from the directory
-	(do not pass them). Options that are not stored in the directory (`--level`,
-	`--ua`, `--wpull-args`, `--warc-max-size`, ...) must be repeated. New WARC
-	segments are written alongside the existing ones.
-
-*	`--finished-warc-dir=FINISHED_WARC_DIR`: absolute path to a directory into
-	which finished `.warc.gz` and `.cdx` files will be moved.
-
-*	`--permanent-error-status-codes=STATUS_CODES`: A comma-separated list of
-	HTTP status codes to treat as a permanent error and therefore **not** retry
-	(default: `401,403,404,405,410`).  Other error responses tried another 2
-	times for a total of 3 tries (customizable with `--wpull-args=--tries=N`).
-	Note that, unlike wget, wpull puts retries at the end of the queue.
-
-*	`--wpull-args=ARGS`: String containing additional arguments to pass to wpull;
-	see `wpull --help`.  `ARGS` is split with `shlex.split` and individual
-	arguments can contain spaces if quoted, e.g.
-	`--wpull-args="--youtube-dl \"--youtube-dl-exe=/My Documents/youtube-dl\""`
-
-	Examples:
-
-	*	`--wpull-args=--no-skip-getaddrinfo` to respect `/etc/hosts` entries.
-	*	`--wpull-args=--no-warc-compression` to write uncompressed WARC files.
-
-*	`--which-wpull-args-partial`: Print a partial list of wpull arguments that
-	would be used and exit.  Excludes grab-site-specific features, and removes
-	`DIR/` from paths.  Useful for reporting bugs on wpull without grab-site involvement.
-
-*	`--which-wpull-command`: Populate `DIR/` but don't start wpull; instead print
-	the command that would have been used to start wpull with all of the
-	grab-site functionality.
-
+*	grab-site has its own crawl engine instead of wpull, so `--wpull-args`
+	accepts only the wpull options that make sense for it (listed under
+	[`--wpull-args`](#grab-site-options-ordered-by-importance)); anything else is
+	an error instead of being passed on.
 *	`--debug`: print a lot of debug information.
 
 *	`--help`: print help text.
@@ -547,7 +255,7 @@ Either don't crawl from Europe (because tumblr redirects to a GDPR `/privacy/con
 --ua "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:64.0) Gecko/20100101 Firefox/70.0 but not really nor Googlebot/2.1"
 ```
 
-Use [`--igsets=singletumblr`](https://github.com/ArchiveTeam/grab-site/blob/master/libgrabsite/ignore_sets/singletumblr)
+Use [`--igsets=singletumblr`](ignore_sets/singletumblr)
 to avoid crawling the homepages of other tumblr blogs.
 
 If you don't care about who liked or reblogged a post, add `\?from_c=` to the
@@ -559,7 +267,7 @@ hiding the page content with CSS.  You are still likely to get a complete crawl.
 
 #### Subreddits
 
-Use [`--igsets=reddit`](https://github.com/ArchiveTeam/grab-site/blob/master/libgrabsite/ignore_sets/reddit)
+Use [`--igsets=reddit`](ignore_sets/reddit)
 and add a `/` at the end of the URL to avoid crawling all subreddits.
 
 When crawling a subreddit, you **must** get the casing of the subreddit right
@@ -592,18 +300,18 @@ Use `--concurrency=1 --delay=500-1500`.
 
 #### MediaWiki sites with English language
 
-Use [`--igsets=mediawiki`](https://github.com/ArchiveTeam/grab-site/blob/master/libgrabsite/ignore_sets/mediawiki).
+Use [`--igsets=mediawiki`](ignore_sets/mediawiki).
 Note that this ignore set ignores old page revisions.
 
 #### MediaWiki sites with non-English language
 
 You will probably have to add ignores with translated `Special:*` URLs based on
-[ignore_sets/mediawiki](https://github.com/ArchiveTeam/grab-site/blob/master/libgrabsite/ignore_sets/mediawiki).
+[ignore_sets/mediawiki](ignore_sets/mediawiki).
 
 #### Forums that aren't Discourse
 
 Forums require more manual intervention with ignore patterns.
-[`--igsets=forums`](https://github.com/ArchiveTeam/grab-site/blob/master/libgrabsite/ignore_sets/forums)
+[`--igsets=forums`](ignore_sets/forums)
 is often useful for most forums, but you will have to add other ignore
 patterns, including one to ignore individual-forum-post pages if there are
 too many posts to crawl.  (Generally, crawling the thread pages is enough.)
@@ -629,8 +337,7 @@ grab-site --1 -i .urls
 
 Use a [DNS history](https://www.google.com/search?q=historical+OR+history+dns)
 service to find the old IP address (the DNS "A" record) for the domain.  Add a
-line to your `/etc/hosts` to point the domain to the old IP.  Start a crawl
-with `--wpull-args=--no-skip-getaddrinfo` to make wpull use `/etc/hosts`.
+line to your `/etc/hosts` to point the domain to the old IP.  grab-site uses the system resolver, so it respects `/etc/hosts`.
 
 #### twitter.com/user
 
@@ -654,8 +361,8 @@ changes will be applied within a few seconds.
 
 `DIR/igsets` is a comma-separated list of ignore sets to use.
 
-`DIR/ignores` is a newline-separated list of [Python 3 regular expressions](https://pythex.org/)
-to use in addition to the ignore sets.
+`DIR/ignores` is a newline-separated list of [regular expressions](https://docs.rs/regex/latest/regex/#syntax)
+to use in addition to the ignore sets.  Lookaround and backreferences work too.
 
 You can `rm DIR/igoff` to display all URLs that are being filtered out
 by the ignores, and `touch DIR/igoff` to turn it back off.
@@ -750,10 +457,30 @@ crosses a threshold value.
 
 
 
+Development
+---
+
+```
+cargo test                          # unit tests and end-to-end crawls of a local site
+node --test tests/js/*.test.mjs     # dashboard JavaScript tests
+cargo clippy --all-targets -- -D warnings
+```
+
+The crawl engine lives in `src/crawler.rs` (scheduling, scope and grab-site's
+control files), `src/http.rs` (an HTTP/1.1 client that keeps the exact bytes for
+the WARC), `src/links.rs` (link extraction), `src/warc.rs` and `src/db.rs`. The
+dashboard's browser code is in `assets/dashboard/`.
+
+`dupespotter URL1 URL2` (built with the other programs, and not installed by
+default) shows how two pages differ after duplicate-page processing, which helps
+when tuning `src/dupespotter.rs`.
+
+
+
 Thanks
 ---
 
-grab-site is made possible only because of [wpull](https://github.com/chfoo/wpull),
+grab-site 1-3 were made possible only because of [wpull](https://github.com/chfoo/wpull),
 written by [Christopher Foo](https://github.com/chfoo) who spent a year
 making something much better than wget.  ArchiveTeam's most pressing
 issue with wget at the time was that it kept the entire URL queue in memory

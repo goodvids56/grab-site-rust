@@ -1,0 +1,486 @@
+//! Command-line options for grab-site.
+
+use clap::parser::ValueSource;
+use clap::{ArgMatches, CommandFactory, FromArgMatches, Parser};
+
+use crate::util::{Limit, parse_delay, parse_non_negative_or_inf};
+
+fn delay_arg(s: &str) -> Result<String, String> {
+    parse_delay(s).map(|_| s.to_string())
+}
+
+fn limit_arg(s: &str) -> Result<Limit, String> {
+    parse_non_negative_or_inf(s)
+}
+
+pub const DEFAULT_UA: &str =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:103.0) Gecko/20100101 Firefox/103.0";
+
+/// Runs a crawl on one or more URLs.  For additional help, see
+/// https://github.com/ArchiveTeam/grab-site/blob/master/README.md#usage
+#[derive(Parser, Debug, Clone)]
+#[command(name = "grab-site", version, about, long_about = None)]
+pub struct Args {
+    /// Use this many connections to fetch in parallel (default: 2).
+    #[arg(long, value_name = "NUM", default_value_t = 2, value_parser = clap::value_parser!(u64).range(1..))]
+    pub concurrency: u64,
+
+    /// Alias for --concurrency.
+    #[arg(long, value_name = "NUM", value_parser = clap::value_parser!(u64).range(1..))]
+    pub concurrent: Option<u64>,
+
+    /// Time to wait between requests, in milliseconds (default: 0).  Can be
+    /// "NUM", or "MIN-MAX" to use a random delay between MIN and MAX for each
+    /// request.  Delay applies to each concurrent fetcher, not globally.
+    #[arg(long, value_name = "DELAY", default_value = "0", value_parser = delay_arg)]
+    pub delay: String,
+
+    /// Crawl under the last /path/ component recursively (the default).
+    #[arg(long, overrides_with = "one")]
+    pub recursive: bool,
+
+    /// Get just START_URL (and its page requisites), without recursing.
+    #[arg(long = "1", overrides_with = "recursive")]
+    pub one: bool,
+
+    /// Grab all links to a depth of 1 on other domains (the default).
+    #[arg(long, overrides_with = "no_offsite_links")]
+    pub offsite_links: bool,
+
+    /// Don't follow links to other domains.
+    #[arg(long, overrides_with = "offsite_links")]
+    pub no_offsite_links: bool,
+
+    /// Comma-separated list of ignore sets to use in addition to "global".
+    #[arg(long, value_name = "LIST", default_value = "")]
+    pub igsets: String,
+
+    /// Alias for --igsets.
+    #[arg(long, value_name = "LIST", default_value = "")]
+    pub ignore_sets: String,
+
+    /// Do not add the "global" ignore set.
+    #[arg(long)]
+    pub no_global_igset: bool,
+
+    /// Copy this file to DIR/ignores before the crawl begins.
+    #[arg(long, value_name = "FILE")]
+    pub import_ignores: Option<String>,
+
+    /// Print all URLs being ignored to the terminal and dashboard.
+    #[arg(long, overrides_with = "igoff")]
+    pub igon: bool,
+
+    /// Don't print ignored URLs (the default).
+    #[arg(long, overrides_with = "igon")]
+    pub igoff: bool,
+
+    /// Print a lot of debugging information.
+    #[arg(long)]
+    pub debug: bool,
+
+    /// Download videos (the default).
+    #[arg(long, overrides_with = "no_video")]
+    pub video: bool,
+
+    /// Skip the download of videos by both mime type and file extension.
+    /// Skipped videos are logged to DIR/skipped_videos.
+    #[arg(long, overrides_with = "video")]
+    pub no_video: bool,
+
+    /// Load list of URLs-to-grab from a local file or from a URL; like wget -i.
+    /// File must be a newline-delimited list of URLs.  Combine with --1 to
+    /// avoid a recursive crawl on each URL.
+    #[arg(short = 'i', long, value_name = "FILE_OR_URL")]
+    pub input_file: Option<String>,
+
+    /// Skip the download of any response that claims a Content-Length larger
+    /// than N (default: -1, don't skip anything).
+    #[arg(long, value_name = "N", default_value_t = -1, allow_negative_numbers = true,
+          value_parser = clap::value_parser!(i64).range(-1..))]
+    pub max_content_length: i64,
+
+    /// Recurse this many levels (default: inf).
+    #[arg(long, value_name = "NUM", default_value = "inf", value_parser = limit_arg)]
+    pub level: Limit,
+
+    /// Recurse this many levels for page requisites (default: 5).
+    #[arg(long, value_name = "NUM", default_value = "5", value_parser = limit_arg)]
+    pub page_requisites_level: Limit,
+
+    /// Try to limit each WARC file to around BYTES bytes before rolling over to
+    /// a new WARC file (default: 5368709120, which is 5GiB).
+    #[arg(long, value_name = "BYTES", default_value_t = 5368709120, value_parser = clap::value_parser!(u64).range(1..))]
+    pub warc_max_size: u64,
+
+    /// Send User-Agent: STRING instead of pretending to be Firefox on Windows.
+    #[arg(long, value_name = "STRING", default_value = DEFAULT_UA)]
+    pub ua: String,
+
+    /// Additional crawler options, in the syntax of wpull (whose options
+    /// grab-site 3 passed through).  Split like a shell command line.
+    /// Supported: --load-cookies=FILE, --header=HEADER, --tries=N,
+    /// --max-redirect=N, --timeout=SECS, --dns-timeout=SECS,
+    /// --connect-timeout=SECS, --read-timeout=SECS, --no-warc-compression,
+    /// --warc-header=HEADER, --no-strip-session-id, --no-escaped-fragment,
+    /// --inet6, and the no-ops --no-skip-getaddrinfo, --no-check-certificate
+    /// and --no-robots.
+    #[arg(
+        long,
+        value_name = "ARGS",
+        default_value = "",
+        allow_hyphen_values = true
+    )]
+    pub wpull_args: String,
+
+    /// Queue URLs from sitemap.xml and robots.txt at the root of the site (the default).
+    #[arg(long, overrides_with = "no_sitemaps")]
+    pub sitemaps: bool,
+
+    /// Don't queue URLs from sitemaps.
+    #[arg(long, overrides_with = "sitemaps")]
+    pub no_sitemaps: bool,
+
+    /// Skip the extraction of links from pages that look like duplicates of
+    /// earlier pages (the default).
+    #[arg(long, overrides_with = "no_dupespotter")]
+    pub dupespotter: bool,
+
+    /// Disable the duplicate page detector; use this for sites that are directory listings.
+    #[arg(long, overrides_with = "dupespotter")]
+    pub no_dupespotter: bool,
+
+    /// Use id ID for the crawl instead of a random 128-bit id. This must be
+    /// unique for every crawl.
+    #[arg(long, value_name = "ID")]
+    pub id: Option<String>,
+
+    /// Put control files, temporary files, and unfinished WARCs in DIR, which
+    /// must not exist yet or must be empty; use --resume to continue a crawl in
+    /// it (default: a directory name based on the URL, date, and first 8
+    /// characters of the id).
+    #[arg(long, value_name = "DIR")]
+    pub dir: Option<String>,
+
+    /// Resume an interrupted crawl in the existing directory given by --dir.
+    /// The URL queue, control files, and WARC progress are reused; START_URL
+    /// and --input-file are taken from the directory.  Options given again on
+    /// the command line replace the stored values for --concurrency, --delay,
+    /// --max-content-length, --igsets, --no-global-igset, --video, --igon and
+    /// --import-ignores.  Other options (e.g. --level, --ua) are not
+    /// remembered and must be repeated.
+    #[arg(long)]
+    pub resume: bool,
+
+    /// Absolute path to a directory into which finished .warc.gz and .cdx files
+    /// will be moved.
+    #[arg(long, value_name = "FINISHED_WARC_DIR")]
+    pub finished_warc_dir: Option<String>,
+
+    /// A comma-separated list of HTTP status codes to treat as a permanent
+    /// error and therefore *not* retry.
+    #[arg(
+        long,
+        value_name = "STATUS_CODES",
+        default_value = "401,403,404,405,410"
+    )]
+    pub permanent_error_status_codes: String,
+
+    /// URLs to crawl.
+    #[arg(value_name = "START_URL")]
+    pub start_url: Vec<String>,
+}
+
+impl Args {
+    pub fn recursive(&self) -> bool {
+        !self.one
+    }
+    pub fn offsite_links(&self) -> bool {
+        !self.no_offsite_links
+    }
+    pub fn igon(&self) -> bool {
+        self.igon
+    }
+    pub fn video(&self) -> bool {
+        !self.no_video
+    }
+    pub fn sitemaps(&self) -> bool {
+        !self.no_sitemaps
+    }
+    pub fn dupespotter(&self) -> bool {
+        !self.no_dupespotter
+    }
+    /// --concurrent overrides --concurrency.
+    pub fn effective_concurrency(&self) -> u64 {
+        self.concurrent.unwrap_or(self.concurrency)
+    }
+    /// --ignore-sets overrides --igsets.
+    pub fn effective_igsets(&self) -> &str {
+        if self.ignore_sets.is_empty() {
+            &self.igsets
+        } else {
+            &self.ignore_sets
+        }
+    }
+}
+
+/// Options whose values are stored in control files. A resumed crawl keeps
+/// the stored values, unless the option is given again on the command line.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Explicit {
+    pub concurrency: bool,
+    pub delay: bool,
+    pub max_content_length: bool,
+    pub igsets: bool,
+    pub video: bool,
+    pub igon: bool,
+    pub import_ignores: bool,
+}
+
+fn given(m: &ArgMatches, ids: &[&str]) -> bool {
+    ids.iter()
+        .any(|id| m.value_source(id) == Some(ValueSource::CommandLine))
+}
+
+impl Explicit {
+    pub fn from_matches(m: &ArgMatches) -> Explicit {
+        Explicit {
+            concurrency: given(m, &["concurrency", "concurrent"]),
+            delay: given(m, &["delay"]),
+            max_content_length: given(m, &["max_content_length"]),
+            igsets: given(m, &["igsets", "ignore_sets", "no_global_igset"]),
+            video: given(m, &["video", "no_video"]),
+            igon: given(m, &["igon", "igoff"]),
+            import_ignores: given(m, &["import_ignores"]),
+        }
+    }
+}
+
+/// Parse a command line (including the program name).
+pub fn parse_from<I, T>(argv: I) -> Result<(Args, Explicit), clap::Error>
+where
+    I: IntoIterator<Item = T>,
+    T: Into<std::ffi::OsString> + Clone,
+{
+    let matches = Args::command().try_get_matches_from(argv)?;
+    let args = Args::from_arg_matches(&matches)?;
+    Ok((args, Explicit::from_matches(&matches)))
+}
+
+/// Settings taken from --wpull-args.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EngineArgs {
+    pub load_cookies: Vec<String>,
+    pub headers: Vec<(String, String)>,
+    pub tries: u64,
+    pub max_redirect: u32,
+    pub dns_timeout: f64,
+    pub connect_timeout: f64,
+    pub read_timeout: f64,
+    pub warc_compression: bool,
+    pub warc_headers: Vec<(String, String)>,
+    pub strip_session_id: bool,
+    pub escaped_fragment: bool,
+    pub inet4_only: bool,
+}
+
+impl Default for EngineArgs {
+    fn default() -> Self {
+        EngineArgs {
+            load_cookies: Vec::new(),
+            headers: Vec::new(),
+            tries: 3,
+            max_redirect: 8,
+            dns_timeout: 20.0,
+            connect_timeout: 20.0,
+            read_timeout: 900.0,
+            warc_compression: true,
+            warc_headers: Vec::new(),
+            strip_session_id: true,
+            escaped_fragment: true,
+            inet4_only: true,
+        }
+    }
+}
+
+fn header_pair(s: &str, what: &str) -> Result<(String, String), String> {
+    let (k, v) = s
+        .split_once(':')
+        .ok_or_else(|| format!("{what} {s:?} must look like \"Name: value\""))?;
+    let (k, v) = (k.trim(), v.trim());
+    if k.is_empty() || k.contains(['\r', '\n']) || v.contains(['\r', '\n']) {
+        return Err(format!("{what} {s:?} is not a valid header"));
+    }
+    Ok((k.to_string(), v.to_string()))
+}
+
+/// Parse the --wpull-args string.
+pub fn parse_engine_args(text: &str) -> Result<EngineArgs, String> {
+    let words = shell_words::split(text).map_err(|e| format!("--wpull-args: {e}"))?;
+    let mut out = EngineArgs::default();
+    let mut i = 0;
+    while i < words.len() {
+        let word = &words[i];
+        let (name, inline_value) = match word.split_once('=') {
+            Some((n, v)) if n.starts_with("--") => (n.to_string(), Some(v.to_string())),
+            _ => (word.clone(), None),
+        };
+        let takes_value = matches!(
+            name.as_str(),
+            "--load-cookies"
+                | "--header"
+                | "--tries"
+                | "-t"
+                | "--max-redirect"
+                | "--timeout"
+                | "-T"
+                | "--dns-timeout"
+                | "--connect-timeout"
+                | "--read-timeout"
+                | "--warc-header"
+        );
+        let value = if takes_value {
+            match inline_value {
+                Some(v) => v,
+                None => {
+                    i += 1;
+                    words
+                        .get(i)
+                        .cloned()
+                        .ok_or_else(|| format!("--wpull-args: {name} needs a value"))?
+                }
+            }
+        } else {
+            if inline_value.is_some() {
+                return Err(format!("--wpull-args: {name} takes no value"));
+            }
+            String::new()
+        };
+        let num = |v: &str| -> Result<f64, String> {
+            v.parse::<f64>()
+                .ok()
+                .filter(|n| n.is_finite() && *n > 0.0)
+                .ok_or_else(|| format!("--wpull-args: {name} needs a positive number, not {v:?}"))
+        };
+        let int = |v: &str| -> Result<u64, String> {
+            v.parse::<u64>()
+                .map_err(|_| format!("--wpull-args: {name} needs a whole number, not {v:?}"))
+        };
+        match name.as_str() {
+            "--load-cookies" => out.load_cookies.push(value),
+            "--header" => out.headers.push(header_pair(&value, "--header")?),
+            "--warc-header" => out.warc_headers.push(header_pair(&value, "--warc-header")?),
+            "--tries" | "-t" => out.tries = int(&value)?.max(1),
+            "--max-redirect" => out.max_redirect = int(&value)?.min(u32::MAX as u64) as u32,
+            "--timeout" | "-T" => {
+                let n = num(&value)?;
+                out.dns_timeout = n;
+                out.connect_timeout = n;
+                out.read_timeout = n;
+            }
+            "--dns-timeout" => out.dns_timeout = num(&value)?,
+            "--connect-timeout" => out.connect_timeout = num(&value)?,
+            "--read-timeout" => out.read_timeout = num(&value)?,
+            "--no-warc-compression" => out.warc_compression = false,
+            "--no-strip-session-id" => out.strip_session_id = false,
+            "--no-escaped-fragment" => out.escaped_fragment = false,
+            "--inet6" | "--no-inet4-only" => out.inet4_only = false,
+            // Behaviors that are always on, accepted so old command lines keep working.
+            "--no-skip-getaddrinfo"
+            | "--no-check-certificate"
+            | "--no-robots"
+            | "--strip-session-id"
+            | "--escaped-fragment"
+            | "--inet4-only" => {}
+            other => return Err(format!("--wpull-args: unsupported option {other:?}")),
+        }
+        i += 1;
+    }
+    Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse(args: &[&str]) -> Result<(Args, Explicit), clap::Error> {
+        parse_from(std::iter::once("grab-site").chain(args.iter().copied()))
+    }
+
+    #[test]
+    fn defaults() {
+        let (a, e) = parse(&["http://e.com/"]).unwrap();
+        assert!(
+            a.recursive()
+                && a.offsite_links()
+                && a.video()
+                && a.sitemaps()
+                && a.dupespotter()
+                && !a.igon()
+        );
+        assert_eq!(a.effective_concurrency(), 2);
+        assert_eq!(a.level, Limit::Infinite);
+        assert_eq!(a.page_requisites_level, Limit::Count(5));
+        assert_eq!(a.max_content_length, -1);
+        assert_eq!(e, Explicit::default());
+    }
+
+    #[test]
+    fn flag_pairs_last_wins() {
+        let (a, _) = parse(&["--1", "--no-video", "--igon", "--no-offsite-links", "x"]).unwrap();
+        assert!(!a.recursive() && !a.video() && a.igon() && !a.offsite_links());
+        let (a, _) = parse(&["--no-video", "--video", "--igon", "--igoff", "x"]).unwrap();
+        assert!(a.video() && !a.igon());
+    }
+
+    #[test]
+    fn options_after_urls_and_explicit_tracking() {
+        let (a, e) = parse(&[
+            "http://e.com/",
+            "--concurrent",
+            "3",
+            "--delay=5-10",
+            "--no-video",
+        ])
+        .unwrap();
+        assert_eq!(a.effective_concurrency(), 3);
+        assert!(e.concurrency && e.delay && e.video && !e.igsets);
+        let (_, e) = parse(&["--no-global-igset", "x"]).unwrap();
+        assert!(e.igsets);
+    }
+
+    #[test]
+    fn bad_values_are_usage_errors() {
+        for bad in [
+            &["--concurrency", "0", "x"][..],
+            &["--concurrent", "0", "x"],
+            &["--warc-max-size", "0", "x"],
+            &["--delay", "5-1", "x"],
+            &["--level", "-1", "x"],
+            &["--page-requisites-level", "abc", "x"],
+            &["--max-content-length", "-2", "x"],
+        ] {
+            assert!(parse(bad).is_err(), "{bad:?}");
+        }
+        assert_eq!(
+            parse(&["--max-content-length", "-1", "x"])
+                .unwrap()
+                .0
+                .max_content_length,
+            -1
+        );
+    }
+
+    #[test]
+    fn engine_args() {
+        let e = parse_engine_args(r#"--no-skip-getaddrinfo --tries=5 --header "X-A: b c" --load-cookies /c.txt --no-warc-compression"#).unwrap();
+        assert_eq!(e.tries, 5);
+        assert_eq!(e.headers, vec![("X-A".into(), "b c".into())]);
+        assert_eq!(e.load_cookies, vec!["/c.txt"]);
+        assert!(!e.warc_compression);
+        assert!(parse_engine_args("--youtube-dl").is_err());
+        assert!(parse_engine_args("--tries").is_err());
+        assert!(parse_engine_args("--header=nocolon").is_err());
+        assert_eq!(parse_engine_args("").unwrap(), EngineArgs::default());
+    }
+}

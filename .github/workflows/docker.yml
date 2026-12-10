@@ -27,15 +27,15 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@main
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@master
 
       - name: Log in to GitHub Container Registry
         # Pull requests (especially from forks) only build; they never push.
         if: github.event_name != 'pull_request'
-        uses: docker/login-action@v4
+        uses: docker/login-action@master
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
@@ -43,7 +43,7 @@ jobs:
 
       - name: Extract image metadata
         id: meta
-        uses: docker/metadata-action@v6
+        uses: docker/metadata-action@master
         with:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
@@ -55,7 +55,7 @@ jobs:
             type=sha
 
       - name: Build image
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@master
         with:
           context: .
           load: true
@@ -67,11 +67,11 @@ jobs:
         run: |
           docker run --rm grab-site:ci --version
           docker run --rm --entrypoint gs-dump-urls grab-site:ci --help
-          docker run --rm --entrypoint python grab-site:ci -c 'import libgrabsite.server'
+          docker run --rm --entrypoint gs-server grab-site:ci --version
 
       - name: Push image
         if: github.event_name != 'pull_request'
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@master
         with:
           context: .
           push: true

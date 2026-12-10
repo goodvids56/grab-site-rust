@@ -1,7 +1,7 @@
 // Run with: node --test tests/js/
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { parseCount } from "../../src/libgrabsite/dashboard/util.js";
+import { parseCount } from "../../assets/dashboard/util.js";
 
 describe("parseCount", () => {
   test("accepts a whole number of at least 1", () => {
