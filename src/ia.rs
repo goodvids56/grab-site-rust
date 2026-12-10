@@ -339,47 +339,55 @@ pub fn check_identifier(id: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The default item for a crawl: "grab-site_" and the WARC name, cut down to
-/// archive.org's limit while keeping the date and id at its end.
-pub fn default_identifier(warc_name: &str) -> String {
-    let cleaned: String = warc_name
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') {
-                c
-            } else {
-                '-'
-            }
-        })
-        .collect();
-    let id = format!("grab-site_{cleaned}");
-    if id.len() <= MAX_IDENTIFIER_LEN {
-        return id;
-    }
-    // The WARC name ends with "-YYYY-MM-DD-<8 hex digits>", 20 characters.
-    let tail = &id[id.len() - 20..];
-    let head = &id[..MAX_IDENTIFIER_LEN - 20];
-    format!("{}{tail}", head.trim_end_matches(['-', '.', '_']))
-}
+/// The project page, recorded as every item's "scanner".
+pub const SCANNER: &str = "https://github.com/goodvids56/grab-site-rust";
+/// The collection new items go into unless --ia-collection is given.
+pub const DEFAULT_COLLECTION: &str = "opensource_media";
+pub const DEFAULT_ITEM: &str = "web-crawl-{domain}-{datetime}";
+pub const DEFAULT_TITLE: &str = "Web Crawl of {domain} {date} {time} UTC";
+pub const DEFAULT_DESCRIPTION: &str = "Web crawl of {url} on {date} {time} UTC";
+pub const DEFAULT_SUBJECTS: [&str; 2] = ["Web Crawl", "{domain}"];
+/// The file in a crawl directory that remembers the item, so a resumed
+/// crawl uploads into the same one.
+pub const ITEM_FILE: &str = "ia_item";
 
-/// Values for the placeholders in --ia-item, --ia-title and --ia-description.
+/// Values for the placeholders in the --ia-* options.
 #[derive(Clone, Debug, Default)]
 pub struct ItemVars {
+    /// The start URL (for --input-file crawls, the list's URL).
     pub url: String,
-    pub date: String,
+    /// When the crawl started.
+    pub started: chrono::DateTime<chrono::Utc>,
     pub id: String,
     pub warc_name: String,
 }
 
+const PLACEHOLDERS: &str =
+    "{url}, {domain}, {date}, {time}, {datetime}, {id}, {id8} or {warc_name}";
+
 impl ItemVars {
+    /// The start URL's host name; for a list of URLs in a local file, the
+    /// file's name.
+    pub fn domain(&self) -> String {
+        match url::Url::parse(&self.url) {
+            Ok(u) => match u.host_str() {
+                Some(h) if !h.is_empty() => h.to_string(),
+                _ => u
+                    .path_segments()
+                    .and_then(|mut s| s.next_back().map(String::from))
+                    .unwrap_or_default(),
+            },
+            Err(_) => String::new(),
+        }
+    }
+
     fn get(&self, name: &str) -> Option<String> {
         Some(match name {
             "url" => self.url.clone(),
-            "host" => url::Url::parse(&self.url)
-                .ok()
-                .and_then(|u| u.host_str().map(String::from))
-                .unwrap_or_default(),
-            "date" => self.date.clone(),
+            "domain" | "host" => self.domain(),
+            "date" => self.started.format("%Y-%m-%d").to_string(),
+            "time" => self.started.format("%H:%M:%S").to_string(),
+            "datetime" => self.started.format("%Y%m%d%H%M%S").to_string(),
             "id" => self.id.clone(),
             "id8" => self.id.chars().take(8).collect(),
             "warc_name" => self.warc_name.clone(),
@@ -400,9 +408,7 @@ pub fn render(template: &str, vars: &ItemVars) -> Result<String, String> {
             .ok_or_else(|| format!("{template:?} has a '{{' without a '}}'"))?;
         let name = &after[..end];
         let value = vars.get(name).ok_or_else(|| {
-            format!(
-                "{template:?} has the unknown placeholder {{{name}}}; use {{url}}, {{host}}, {{date}}, {{id}}, {{id8}} or {{warc_name}}"
-            )
+            format!("{template:?} has the unknown placeholder {{{name}}}; use {PLACEHOLDERS}")
         })?;
         out.push_str(&value);
         rest = &after[end + 1..];
@@ -411,14 +417,8 @@ pub fn render(template: &str, vars: &ItemVars) -> Result<String, String> {
     Ok(out)
 }
 
-/// The item identifier from an --ia-item template (default
-/// "grab-site_{warc_name}"), with characters identifiers can't hold made '-'.
-pub fn item_identifier(template: Option<&str>, vars: &ItemVars) -> Result<String, String> {
-    let Some(template) = template else {
-        return Ok(default_identifier(&vars.warc_name));
-    };
-    let id: String = render(template, vars)?
-        .chars()
+fn identifier_chars(s: &str) -> String {
+    s.chars()
         .map(|c| {
             if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.') {
                 c
@@ -426,24 +426,42 @@ pub fn item_identifier(template: Option<&str>, vars: &ItemVars) -> Result<String
                 '-'
             }
         })
-        .collect();
+        .collect()
+}
+
+/// The default item, "web-crawl-{domain}-{datetime}", with the domain cut
+/// short if the whole would be longer than archive.org allows.
+pub fn default_identifier(vars: &ItemVars) -> String {
+    let datetime = vars.get("datetime").unwrap_or_default();
+    let domain = identifier_chars(&vars.domain());
+    let room = MAX_IDENTIFIER_LEN - "web-crawl-".len() - 1 - datetime.len();
+    let domain = domain
+        .get(..room.min(domain.len()))
+        .unwrap_or_default()
+        .trim_matches(['-', '.', '_']);
+    if domain.is_empty() {
+        format!("web-crawl-{datetime}")
+    } else {
+        format!("web-crawl-{domain}-{datetime}")
+    }
+}
+
+/// The item identifier from an --ia-item template (default
+/// "web-crawl-{domain}-{datetime}"), with characters identifiers can't hold
+/// made '-'.
+pub fn item_identifier(template: Option<&str>, vars: &ItemVars) -> Result<String, String> {
+    let Some(template) = template else {
+        return Ok(default_identifier(vars));
+    };
+    let id = identifier_chars(&render(template, vars)?);
     check_identifier(&id)?;
     Ok(id)
 }
 
-/// The crawl date at the end of a WARC name ("...-YYYY-MM-DD-<id8>").
-pub fn date_from_warc_name(warc_name: &str) -> Option<String> {
-    let parts: Vec<&str> = warc_name.rsplitn(5, '-').collect();
-    if parts.len() < 4 {
-        return None;
-    }
-    let (d, m, y) = (parts[1], parts[2], parts[3]);
-    let digits = |s: &str, n: usize| s.len() == n && s.bytes().all(|b| b.is_ascii_digit());
-    (digits(y, 4) && digits(m, 2) && digits(d, 2)).then(|| format!("{y}-{m}-{d}"))
-}
-
 /// The metadata a new item gets from the --ia-* options, with defaults for
-/// the media type, title, description and date.
+/// the media type, collection, title, description, date, subjects and
+/// scanner.  Placeholders are filled in everywhere but in --ia-mediatype and
+/// --ia-collection.
 pub fn item_metadata(
     ia: &crate::cli::IaArgs,
     vars: &ItemVars,
@@ -452,25 +470,34 @@ pub fn item_metadata(
         "mediatype".to_string(),
         ia.mediatype.clone().unwrap_or_else(|| "web".into()),
     )];
+    if ia.collection.is_empty() {
+        meta.push(("collection".into(), DEFAULT_COLLECTION.into()));
+    }
     for c in &ia.collection {
         meta.push(("collection".into(), c.clone()));
     }
-    let title = ia.title.as_deref().unwrap_or("grab-site: {url} ({date})");
+    let title = ia.title.as_deref().unwrap_or(DEFAULT_TITLE);
     meta.push(("title".into(), render(title, vars)?));
-    let description = ia
-        .description
-        .as_deref()
-        .unwrap_or("Web crawl of {url} made with grab-site, started {date}. Crawl id: {id}.");
+    let description = ia.description.as_deref().unwrap_or(DEFAULT_DESCRIPTION);
     meta.push(("description".into(), render(description, vars)?));
-    if !vars.date.is_empty() {
-        meta.push(("date".into(), vars.date.clone()));
+    meta.push(("date".into(), vars.get("date").unwrap_or_default()));
+    let subjects: Vec<&str> = if ia.subject.is_empty() {
+        DEFAULT_SUBJECTS.to_vec()
+    } else {
+        ia.subject.iter().map(String::as_str).collect()
+    };
+    for s in subjects {
+        let s = render(s, vars)?;
+        if !meta.iter().any(|(k, v)| k == "subject" && *v == s) {
+            meta.push(("subject".into(), s));
+        }
     }
-    for s in &ia.subject {
-        meta.push(("subject".into(), s.clone()));
-    }
+    meta.push(("scanner".into(), SCANNER.into()));
     // --ia-meta replaces the defaults above for the keys it names.
     meta.retain(|(k, _)| !ia.meta.iter().any(|(mk, _)| mk == k));
-    meta.extend(ia.meta.iter().cloned());
+    for (k, v) in &ia.meta {
+        meta.push((k.clone(), render(v, vars)?));
+    }
     meta.retain(|(_, v)| !v.trim().is_empty());
     Ok(meta)
 }
@@ -881,14 +908,29 @@ mod tests {
         for bad in ["", "-x", "a b", "a/b", "é", &"a".repeat(101)] {
             assert!(check_identifier(bad).is_err(), "{bad:?}");
         }
+        let vars = |url: &str| ItemVars {
+            url: url.into(),
+            started: chrono::DateTime::parse_from_rfc3339("2026-12-10T14:03:22Z")
+                .unwrap()
+                .to_utc(),
+            ..Default::default()
+        };
         assert_eq!(
-            default_identifier("e.com-a,b+c-2026-01-02-0123abcd"),
-            "grab-site_e.com-a-b-c-2026-01-02-0123abcd"
+            default_identifier(&vars("https://www.example.com/a?b")),
+            "web-crawl-www.example.com-20261210140322"
         );
-        let long = format!("{}-2026-01-02-0123abcd", "x".repeat(100));
-        let id = default_identifier(&long);
+        assert_eq!(
+            default_identifier(&vars("file:///home/me/list.txt")),
+            "web-crawl-list.txt-20261210140322"
+        );
+        assert_eq!(
+            default_identifier(&vars("not a url")),
+            "web-crawl-20261210140322"
+        );
+        let long = format!("https://{}.example.com/", "x".repeat(150));
+        let id = default_identifier(&vars(&long));
         assert_eq!(id.len(), MAX_IDENTIFIER_LEN);
-        assert!(id.starts_with("grab-site_xxx") && id.ends_with("-2026-01-02-0123abcd"));
+        assert!(id.starts_with("web-crawl-xxx") && id.ends_with("x-20261210140322"));
         assert!(check_identifier(&id).is_ok());
     }
 
@@ -983,55 +1025,70 @@ mod tests {
     fn templates_and_item_metadata() {
         let vars = ItemVars {
             url: "https://www.example.com/a b".into(),
-            date: "2026-01-02".into(),
+            started: chrono::DateTime::parse_from_rfc3339("2026-01-02T03:04:05Z")
+                .unwrap()
+                .to_utc(),
             id: "0123456789abcdef".into(),
             warc_name: "www.example.com-a-b-2026-01-02-01234567".into(),
         };
         assert_eq!(
-            render("{host} {date} {id8} {id}", &vars).unwrap(),
-            "www.example.com 2026-01-02 01234567 0123456789abcdef"
+            render("{domain} {host} {date} {time} {datetime} {id8} {id}", &vars).unwrap(),
+            "www.example.com www.example.com 2026-01-02 03:04:05 20260102030405 01234567 0123456789abcdef"
         );
         assert!(render("{nope}", &vars).is_err());
         assert!(render("x{", &vars).is_err());
         assert_eq!(
-            item_identifier(Some("my crawl_{host}_{date}"), &vars).unwrap(),
+            item_identifier(Some("my crawl_{domain}_{date}"), &vars).unwrap(),
             "my-crawl_www.example.com_2026-01-02"
         );
         assert_eq!(
             item_identifier(None, &vars).unwrap(),
-            "grab-site_www.example.com-a-b-2026-01-02-01234567"
+            "web-crawl-www.example.com-20260102030405"
         );
         assert!(item_identifier(Some("{url}{url}{url}{url}"), &vars).is_err());
+
+        let get = |meta: &[(String, String)], k: &str| -> Vec<String> {
+            meta.iter()
+                .filter(|(mk, _)| mk == k)
+                .map(|(_, v)| v.clone())
+                .collect()
+        };
+        let defaults = item_metadata(&Default::default(), &vars).unwrap();
+        assert_eq!(get(&defaults, "mediatype"), ["web"]);
+        assert_eq!(get(&defaults, "collection"), ["opensource_media"]);
         assert_eq!(
-            date_from_warc_name("e.com-x-2026-01-02-abcdef12").as_deref(),
-            Some("2026-01-02")
+            get(&defaults, "title"),
+            ["Web Crawl of www.example.com 2026-01-02 03:04:05 UTC"]
         );
-        assert_eq!(date_from_warc_name("weird"), None);
+        assert_eq!(
+            get(&defaults, "description"),
+            ["Web crawl of https://www.example.com/a b on 2026-01-02 03:04:05 UTC"]
+        );
+        assert_eq!(get(&defaults, "date"), ["2026-01-02"]);
+        assert_eq!(get(&defaults, "subject"), ["Web Crawl", "www.example.com"]);
+        assert_eq!(
+            get(&defaults, "scanner"),
+            ["https://github.com/goodvids56/grab-site-rust"]
+        );
 
         let ia = crate::cli::IaArgs {
             collection: vec!["c1".into(), "c2".into()],
-            title: Some("Crawl of {host}".into()),
-            subject: vec!["s".into()],
+            title: Some("Crawl of {domain}".into()),
+            subject: vec!["s".into(), "{domain}".into()],
             meta: vec![
                 ("mediatype".into(), "data".into()),
                 ("language".into(), "eng".into()),
+                ("source".into(), "{url}".into()),
             ],
             ..Default::default()
         };
         let meta = item_metadata(&ia, &vars).unwrap();
-        let get = |k: &str| -> Vec<&str> {
-            meta.iter()
-                .filter(|(mk, _)| mk == k)
-                .map(|(_, v)| v.as_str())
-                .collect()
-        };
-        assert_eq!(get("mediatype"), vec!["data"]);
-        assert_eq!(get("collection"), vec!["c1", "c2"]);
-        assert_eq!(get("title"), vec!["Crawl of www.example.com"]);
-        assert_eq!(get("date"), vec!["2026-01-02"]);
-        assert_eq!(get("subject"), vec!["s"]);
-        assert_eq!(get("language"), vec!["eng"]);
-        assert!(get("description")[0].contains("https://www.example.com/a b"));
+        assert_eq!(get(&meta, "mediatype"), ["data"]);
+        assert_eq!(get(&meta, "collection"), ["c1", "c2"]);
+        assert_eq!(get(&meta, "title"), ["Crawl of www.example.com"]);
+        assert_eq!(get(&meta, "subject"), ["s", "www.example.com"]);
+        assert_eq!(get(&meta, "language"), ["eng"]);
+        assert_eq!(get(&meta, "source"), ["https://www.example.com/a b"]);
     }
 
     #[derive(Clone, Debug)]

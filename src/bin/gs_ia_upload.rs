@@ -83,7 +83,7 @@ async fn upload(mut args: IaArgs, files: Vec<PathBuf>) -> Result<(), String> {
         }
     }
     let vars = ia::ItemVars {
-        date: chrono::Utc::now().format("%Y-%m-%d").to_string(),
+        started: chrono::Utc::now(),
         ..Default::default()
     };
     let item =

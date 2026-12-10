@@ -729,9 +729,9 @@ fn crawl_uploads_to_archive_org() {
             finished.to_str().unwrap(),
             "--upload-to-ia",
             "--ia-item",
-            "test crawl_{host}_{id8}",
+            "test crawl_{domain}_{id8}",
             "--ia-collection=test_collection",
-            "--ia-title=Crawl of {host}",
+            "--ia-title=Crawl of {domain}",
             "--ia-subject=one",
             "--ia-subject=two",
             "--ia-meta=language:eng",
@@ -788,6 +788,15 @@ fn crawl_uploads_to_archive_org() {
     );
     assert!(gunzip(&puts[n - 2].body).contains("urn:X-grab-site:log"));
 
+    assert_eq!(
+        std::fs::read_to_string(work.path().join("crawl/ia_item")).unwrap(),
+        format!("{item}\n")
+    );
+    assert!(!puts[0].headers.contains_key("x-archive-meta03-subject"));
+    assert_eq!(
+        puts[0].headers["x-archive-meta-scanner"],
+        "https://github.com/goodvids56/grab-site-rust"
+    );
     // Uploaded files were deleted and recorded.
     assert_eq!(std::fs::read_dir(&finished).unwrap().count(), 0);
     let recorded = std::fs::read_to_string(work.path().join("crawl/ia_uploaded")).unwrap();
@@ -912,6 +921,7 @@ fn gs_ia_upload_login_then_upload() {
 fn resume_uploads_segments_of_the_interrupted_run() {
     let (site, hits) = start_site(30);
     let (ia, puts) = start_fake_ia();
+    let puts_handle = puts.clone();
     let work = tempfile::tempdir().unwrap();
     let port = free_port();
     let dir = work.path().join("crawl");
@@ -954,7 +964,6 @@ fn resume_uploads_segments_of_the_interrupted_run() {
             "--upload-to-ia",
             "--ia-files=warc",
             "--ia-upload-at-end",
-            "--ia-item=resumed",
         ])
         .output()
         .unwrap();
@@ -964,11 +973,43 @@ fn resume_uploads_segments_of_the_interrupted_run() {
         stdout.contains("was not uploaded by the interrupted run"),
         "{stdout}"
     );
+    let puts = puts.lock().unwrap().clone();
+    // The default item: web-crawl-{domain}-{datetime}, remembered in DIR.
+    let item = std::fs::read_to_string(dir.join("ia_item")).unwrap();
+    let item = item.trim();
+    let datetime = item.strip_prefix("web-crawl-127.0.0.1-").unwrap_or("");
+    assert!(
+        datetime.len() == 14 && datetime.bytes().all(|b| b.is_ascii_digit()),
+        "{item}"
+    );
+    let (d, t) = (&datetime[..8], &datetime[8..]);
+    let date = format!("{}-{}-{}", &d[..4], &d[4..6], &d[6..]);
+    let time = format!("{}:{}:{}", &t[..2], &t[2..4], &t[4..]);
+    let h = &puts[0].headers;
+    assert_eq!(h["x-archive-meta-collection"], "opensource_media");
+    assert_eq!(
+        h["x-archive-meta-title"],
+        format!("Web Crawl of 127.0.0.1 {date} {time} UTC")
+    );
+    assert_eq!(
+        h["x-archive-meta-description"],
+        format!("Web crawl of {start} on {date} {time} UTC")
+    );
+    assert_eq!(h["x-archive-meta01-subject"], "Web Crawl");
+    assert_eq!(h["x-archive-meta02-subject"], "127.0.0.1");
+    assert_eq!(
+        h["x-archive-meta-scanner"],
+        "https://github.com/goodvids56/grab-site-rust"
+    );
+    assert_eq!(h["x-archive-meta-date"], date);
     let names: Vec<String> = puts
-        .lock()
-        .unwrap()
         .iter()
-        .map(|p| p.path.trim_start_matches("/resumed/").to_string())
+        .map(|p| {
+            p.path
+                .strip_prefix(&format!("/{item}/"))
+                .unwrap()
+                .to_string()
+        })
         .collect();
     // The earlier segments come first, then this run's; only WARCs (--ia-files).
     assert_eq!(names[..before.len()], before[..], "{names:?}");
@@ -982,4 +1023,24 @@ fn resume_uploads_segments_of_the_interrupted_run() {
     unique.sort();
     unique.dedup();
     assert_eq!(unique.len(), names.len(), "{names:?}");
+
+    // Resuming again keeps uploading into the item remembered in DIR/ia_item.
+    std::fs::write(dir.join("ia_item"), "remembered-item\n").unwrap();
+    let before = puts.len();
+    let out = ia_command(GRAB_SITE, work.path(), &ia)
+        .env("GRAB_SITE_PORT", port.to_string())
+        .env("IA_ACCESS_KEY", "AK")
+        .env("IA_SECRET_KEY", "SK")
+        .current_dir(work.path())
+        .args(["--resume", "--dir=crawl", "--upload-to-ia"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    let puts = puts_handle.lock().unwrap().clone();
+    assert!(puts.len() > before);
+    assert!(
+        puts[before..]
+            .iter()
+            .all(|p| p.path.starts_with("/remembered-item/"))
+    );
 }

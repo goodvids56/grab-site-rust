@@ -259,35 +259,38 @@ fn ia_tries_arg(s: &str) -> Result<u32, String> {
 }
 
 /// Options for uploading to archive.org, shared by grab-site (as --ia-*)
-/// and gs-ia-upload.  TITLE, DESCRIPTION and ITEM may hold the placeholders
-/// {url} (the start URL), {host} (its host name), {date} (the crawl's date,
-/// YYYY-MM-DD), {id} (the crawl id), {id8} (its first 8 characters) and
+/// and gs-ia-upload.  ITEM, TITLE, DESCRIPTION, SUBJECT and the values of
+/// --ia-meta may hold the placeholders {url} (the start URL), {domain} (its
+/// host name), {date} (the date the crawl started, YYYY-MM-DD, UTC), {time}
+/// (the time it started, HH:MM:SS, UTC), {datetime} (both together,
+/// YYYYMMDDHHMMSS), {id} (the crawl id), {id8} (its first 8 characters) and
 /// {warc_name} (the WARC files' base name).
 #[derive(clap::Args, Debug, Clone, Default, PartialEq)]
 pub struct IaArgs {
     /// The archive.org item to upload into, created if it does not exist;
     /// may hold placeholders (default for grab-site:
-    /// "grab-site_{warc_name}").  Characters that identifiers can't hold
-    /// become '-'.
+    /// "web-crawl-{domain}-{datetime}").  Characters that identifiers can't
+    /// hold become '-'.  A resumed crawl keeps the item it started with.
     #[arg(long = "ia-item", value_name = "ITEM")]
     pub item: Option<String>,
 
-    /// Put a new item in this collection; repeat for several.  Without
-    /// it, archive.org picks the default collection for your uploads.  Only
-    /// some collections are added to the Wayback Machine.
+    /// Put a new item in this collection instead of opensource_media;
+    /// repeat for several.  Only some collections are added to the Wayback
+    /// Machine.
     #[arg(long = "ia-collection", value_name = "NAME")]
     pub collection: Vec<String>,
 
-    /// The item's title (default: "grab-site: {url} ({date})"); may hold placeholders.
+    /// The item's title (default: "Web Crawl of {domain} {date} {time} UTC").
     #[arg(long = "ia-title", value_name = "TITLE")]
     pub title: Option<String>,
 
-    /// The item's description (default: one naming the start URL, date
-    /// and crawl id); may hold placeholders.
+    /// The item's description (default: "Web crawl of {url} on {date}
+    /// {time} UTC").
     #[arg(long = "ia-description", value_name = "TEXT")]
     pub description: Option<String>,
 
-    /// Add a subject (keyword) to the item; repeat for several.
+    /// A subject (keyword) of the item; repeat for several.  Replaces the
+    /// default subjects, "Web Crawl" and "{domain}".
     #[arg(long = "ia-subject", value_name = "SUBJECT")]
     pub subject: Vec<String>,
 
@@ -297,7 +300,7 @@ pub struct IaArgs {
 
     /// Set any other metadata field of a new item, as KEY:VALUE; repeat for
     /// several, or for several values of one key.  Replaces the default
-    /// value of the same key.
+    /// value of the same key (such as scanner, which is grab-site's page).
     #[arg(long = "ia-meta", value_name = "KEY:VALUE", value_parser = ia_meta_arg)]
     pub meta: Vec<(String, String)>,
 

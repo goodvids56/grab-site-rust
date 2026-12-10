@@ -433,13 +433,13 @@ and the error says how to upload them later.
 
 | Option | Effect |
 | --- | --- |
-| `--ia-item ITEM` | The item to upload into, created if needed (default `grab-site_{warc_name}`). |
-| `--ia-collection NAME` | Put the new item in a collection; repeat for several. |
-| `--ia-title TITLE` | The title (default `grab-site: {url} ({date})`). |
-| `--ia-description TEXT` | The description (default names the start URL, date and crawl id). |
-| `--ia-subject SUBJECT` | Add a subject (keyword); repeat for several. |
+| `--ia-item ITEM` | The item to upload into, created if needed (default `web-crawl-{domain}-{datetime}`). |
+| `--ia-collection NAME` | The collection; repeat for several (default `opensource_media`). |
+| `--ia-title TITLE` | The title (default `Web Crawl of {domain} {date} {time} UTC`). |
+| `--ia-description TEXT` | The description (default `Web crawl of {url} on {date} {time} UTC`). |
+| `--ia-subject SUBJECT` | A subject (keyword); repeat for several (default `Web Crawl` and `{domain}`). |
 | `--ia-mediatype TYPE` | The media type (default `web`). |
-| `--ia-meta KEY:VALUE` | Any other metadata field; repeat for several values. Replaces the default of the same key. |
+| `--ia-meta KEY:VALUE` | Any other metadata field; repeat for several values. Replaces the default of the same key, such as `scanner`. |
 | `--ia-files LIST` | Which files to upload: any of `warc`, `meta` and `cdx` (default all three). |
 | `--ia-upload-at-end` | Upload nothing until the crawl is over. |
 | `--ia-derive` | Ask archive.org to derive (index) the item after the last upload. |
@@ -447,15 +447,45 @@ and the error says how to upload them later.
 | `--ia-tries NUM` | Tries per file before giving up (default 10; waits start at 30 s and double, up to 10 minutes). |
 | `--ia-config FILE` | Read the keys from this ia.ini-style file. |
 
-`--ia-item`, `--ia-title` and `--ia-description` may hold these placeholders:
-`{url}` (the start URL), `{host}` (its host name), `{date}` (the crawl's date,
-`YYYY-MM-DD`), `{id}` (the crawl id), `{id8}` (its first 8 characters) and
-`{warc_name}` (the WARC files' base name).  In `--ia-item`, characters that
-identifiers can't hold become `-`.  For example:
+`--ia-item`, `--ia-title`, `--ia-description`, `--ia-subject` and the values
+of `--ia-meta` may hold these placeholders:
+
+| Placeholder | Example |
+| --- | --- |
+| `{url}`, the start URL | `https://www.example.com/` |
+| `{domain}`, its host name | `www.example.com` |
+| `{date}`, when the crawl started (UTC) | `2026-12-10` |
+| `{time}`, when the crawl started (UTC) | `14:03:22` |
+| `{datetime}`, both together | `20261210140322` |
+| `{id}`, the crawl id | `3f2a9c1e7b0d4c55a1e2f3b4c5d6e7f8` |
+| `{id8}`, its first 8 characters | `3f2a9c1e` |
+| `{warc_name}`, the WARC files' base name | `www.example.com-2026-12-10-3f2a9c1e` |
+
+For a crawl of a local `--input-file`, `{domain}` is the file's name.  In
+`--ia-item`, characters that identifiers can't hold become `-`, and the
+default item's domain is shortened if the identifier would be longer than
+archive.org's 100 characters.
+
+With no `--ia-*` options, a crawl of `https://www.example.com/` started at
+14:03:22 UTC on 2026-12-10 goes into this item:
+
+| Field | Value |
+| --- | --- |
+| identifier | `web-crawl-www.example.com-20261210140322` |
+| mediatype | `web` |
+| collection | `opensource_media` |
+| title | `Web Crawl of www.example.com 2026-12-10 14:03:22 UTC` |
+| description | `Web crawl of https://www.example.com/ on 2026-12-10 14:03:22 UTC` |
+| date | `2026-12-10` |
+| subject | `Web Crawl`, `www.example.com` |
+| scanner | `https://github.com/goodvids56/grab-site-rust` |
+
+The item is remembered in `DIR/ia_item`, so `--resume` keeps uploading into
+it.  An example with other settings:
 
 ```
-grab-site --upload-to-ia --ia-item 'mysite-crawl-{host}-{date}' \
-    --ia-title 'Crawl of {host}' --ia-subject 'web crawl' --ia-subject '{host}' \
+grab-site --upload-to-ia --ia-item 'mysite-crawl-{domain}-{date}' \
+    --ia-title 'Crawl of {domain}' --ia-subject 'web crawl' --ia-subject '{domain}' \
     --ia-meta language:eng --ia-delete-after-upload https://example.com/
 ```
 
@@ -471,7 +501,8 @@ be downloaded and replayed (see
 
 `gs-ia-upload upload` uploads files you already have, such as the WARCs in a
 `--finished-warc-dir`.  It takes the same `--ia-*` options; `--ia-item` is
-required:
+required, the title defaults to the item's name, and `{date}` and `{time}`
+are when the upload started:
 
 ```
 gs-ia-upload upload --ia-item my-item --ia-collection my_collection DIR/*.warc.gz DIR/*.cdx
