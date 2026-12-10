@@ -1,7 +1,7 @@
 // The grab-site --gui page: starts crawls through the local API and shows
 // their output. Crawl output is shown with textContent only, never as HTML.
 
-import { buildArgs, commandLine, iaArgs } from "./args.js";
+import { buildArgs, commandLine, uploadArgs } from "./args.js";
 import { THEMES, readStoredTheme, writeStoredTheme } from "../dashboard/theme.js";
 
 const TOKEN = new URLSearchParams(location.hash.slice(1)).get("token") ?? "";
@@ -128,9 +128,13 @@ $("resume-crawl").addEventListener("submit", async (event) => {
 	event.preventDefault();
 	const f = event.target;
 	const dir = `--dir=${f.elements.dir.value.trim()}`;
-	const options = event.submitter?.value === "upload"
-		? ["--upload-only", dir, ...iaArgs(iaValues())]
-		: ["--resume", dir];
+	const action = event.submitter?.value ?? "resume";
+	if (action === "upload-delete" && !confirmDelete(f.elements.dir.value.trim())) {
+		return;
+	}
+	const options = action === "resume"
+		? ["--resume", dir]
+		: ["--upload-only", dir, ...uploadArgs(iaValues(), action === "upload-delete")];
 	try {
 		await api("POST", "/api/start", { options, urls: [], extra: f.elements.extra.value });
 		showError($("resume-error"), "");
@@ -139,6 +143,15 @@ $("resume-crawl").addEventListener("submit", async (event) => {
 		showError($("resume-error"), e.message);
 	}
 });
+
+/** Ask before an upload that deletes the crawl's files. */
+function confirmDelete(dir) {
+	return confirm(
+		`Upload the crawl in ${dir} to archive.org, and delete each of its WARCs, meta WARC and CDX ` +
+		"from the disk as soon as archive.org has it?\n\nFiles that fail to upload are kept. " +
+		"The rest of the crawl directory (its URL queue and control files) is kept.",
+	);
+}
 
 // --- archive.org keys ---
 
@@ -299,6 +312,7 @@ function updateCard(card, job) {
 	el.querySelector("[data-action=stop]").hidden = upload || job.state !== "running";
 	el.querySelector("[data-action=kill]").hidden = !running;
 	el.querySelector("[data-action=upload]").hidden = upload || job.state !== "finished";
+	el.querySelector("[data-action=upload-delete]").hidden = upload || job.state !== "finished";
 	const resume = el.querySelector("[data-action=resume]");
 	resume.hidden = running || job.state === "finished";
 	resume.textContent = upload ? "Retry" : "Resume";
@@ -313,12 +327,16 @@ async function act(card, action, button) {
 	if (action === "kill" && !confirm(`Kill crawl ${n} now, without waiting for its downloads? --resume can continue it later.`)) {
 		return;
 	}
+	if (action === "upload-delete" && !confirmDelete(card.job.dir)) {
+		return;
+	}
 	button.disabled = true;
 	try {
 		if (action === "save-controls") {
 			await saveControls(card);
-		} else if (action === "upload") {
-			await api("POST", `/api/jobs/${n}/upload`, { options: iaArgs(iaValues()) });
+		} else if (action === "upload" || action === "upload-delete") {
+			const options = uploadArgs(iaValues(), action === "upload-delete");
+			await api("POST", `/api/jobs/${n}/upload`, { options });
 		} else {
 			await api("POST", `/api/jobs/${n}/${action}`);
 		}

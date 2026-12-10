@@ -201,7 +201,7 @@
 				<label><input type="checkbox" name="cdx" checked> The CDX index</label>
 				<label><input type="checkbox" name="atEnd"> Wait until the crawl is over</label>
 				<label><input type="checkbox" name="derive"> Derive the item after the last upload</label>
-				<label><input type="checkbox" name="deleteAfterUpload"> Delete each local file once uploaded</label>
+				<label><input type="checkbox" name="deleteAfterUpload"> Delete each local file once archive.org has it</label>
 			</fieldset>
 		</form>
 	</section>
@@ -225,6 +225,7 @@
 			<div class="buttons">
 				<button type="submit" class="btn" value="resume">Resume</button>
 				<button type="submit" class="btn" value="upload" title="Upload the files not uploaded yet, with the archive.org settings above">Upload to archive.org</button>
+				<button type="submit" class="btn danger" value="upload-delete" title="Upload the files not uploaded yet, deleting each one once archive.org has it">Upload and delete</button>
 			</div>
 		</form>
 	</section>
@@ -244,6 +245,7 @@
 				<button type="button" class="btn" data-action="stop" title="Stop after the current downloads, like ctrl-c">Stop</button>
 				<button type="button" class="btn danger" data-action="kill" title="Stop right away">Kill</button>
 				<button type="button" class="btn" data-action="upload" title="Upload the files not uploaded yet, with the archive.org settings above">Upload to archive.org</button>
+				<button type="button" class="btn danger" data-action="upload-delete" title="Upload the files not uploaded yet, deleting each one once archive.org has it">Upload and delete</button>
 				<button type="button" class="btn" data-action="resume" title="Run the crawl again with --resume">Resume</button>
 				<button type="button" class="btn" data-action="dismiss" title="Remove from this list">Dismiss</button>
 				<span class="job-ident"></span>

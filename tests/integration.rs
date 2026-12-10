@@ -1326,6 +1326,7 @@ fn upload_only_uploads_what_was_not_uploaded() {
                 "--dir=c",
                 "--ia-item=up-{id8}",
                 "--ia-derive",
+                "--ia-delete-after-upload",
             ])
             .output()
             .unwrap()
@@ -1361,6 +1362,13 @@ fn upload_only_uploads_what_was_not_uploaded() {
     );
     let recorded = std::fs::read_to_string(dir.join("ia_uploaded")).unwrap();
     assert_eq!(recorded.lines().count(), n + 1);
+    // Each uploaded file was deleted; the one uploaded before, and the rest of
+    // the crawl directory, are kept.
+    for name in &names {
+        assert!(!dir.join(name).exists(), "{name} was not deleted");
+    }
+    assert!(dir.join(&first).exists());
+    assert!(dir.join("wpull.db").exists() && dir.join("id").exists());
 
     // Everything is uploaded now.
     let out = upload();
@@ -1444,7 +1452,9 @@ fn gui_logs_in_to_archive_org_and_uploads_a_finished_crawl() {
     let up = gui.api(
         "POST",
         &format!("/api/jobs/{n}/upload"),
-        Some(serde_json::json!({"options": ["--ia-item=gui-test", "--ia-files=warc,cdx"]})),
+        Some(serde_json::json!({
+            "options": ["--ia-item=gui-test", "--ia-files=warc,cdx", "--ia-delete-after-upload"],
+        })),
     )["n"]
         .as_u64()
         .unwrap();
@@ -1459,4 +1469,18 @@ fn gui_logs_in_to_archive_org_and_uploads_a_finished_crawl() {
         assert!(p.path.starts_with("/gui-test/"), "{}", p.path);
         assert_eq!(p.headers["authorization"], "LOW LOGINAK:LOGINSK");
     }
+    // Upload and delete: the uploaded files are gone, the meta WARC (not
+    // chosen for upload) is kept.
+    let dir = work.path().join("c");
+    for name in &names {
+        assert!(!dir.join(name).exists(), "{name} was not deleted");
+    }
+    let left: Vec<String> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(
+        left.iter().any(|n| n.ends_with("-meta.warc.gz")),
+        "{left:?}"
+    );
 }

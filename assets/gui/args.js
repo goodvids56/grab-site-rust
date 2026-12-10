@@ -72,6 +72,14 @@ export function iaArgs(ia = {}) {
 	return options;
 }
 
+/**
+ * The --ia-* options for uploading a finished crawl (--upload-only); with
+ * deleteAfter, each file is deleted once archive.org has it.
+ */
+export function uploadArgs(ia = {}, deleteAfter = false) {
+	return iaArgs({ ...ia, deleteAfterUpload: Boolean(ia.deleteAfterUpload || deleteAfter) });
+}
+
 /** Split the start URL box: one or more URLs per line, separated by spaces. */
 export function splitUrls(text) {
 	return String(text ?? "").split(/\s+/).filter(Boolean);

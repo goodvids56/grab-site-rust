@@ -1,7 +1,7 @@
 // Run with: node --test tests/js/
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { buildArgs, commandLine, iaArgs, shellQuote, splitUrls } from "../../assets/gui/args.js";
+import { buildArgs, commandLine, iaArgs, shellQuote, splitUrls, uploadArgs } from "../../assets/gui/args.js";
 
 describe("buildArgs", () => {
   test("fields left at grab-site's defaults add no options", () => {
@@ -94,5 +94,13 @@ describe("iaArgs", () => {
       "--ia-item=x",
       "--ia-upload-at-end",
     ]);
+  });
+});
+
+describe("uploadArgs", () => {
+  test("Upload and delete adds --ia-delete-after-upload once", () => {
+    assert.deepEqual(uploadArgs({ item: "x" }), ["--ia-item=x"]);
+    assert.deepEqual(uploadArgs({ item: "x" }, true), ["--ia-item=x", "--ia-delete-after-upload"]);
+    assert.deepEqual(uploadArgs({ deleteAfterUpload: true }, true), ["--ia-delete-after-upload"]);
   });
 });

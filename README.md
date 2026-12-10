@@ -410,7 +410,8 @@ where you can:
 	are saved where `gs-ia-upload login` saves them), choose the item, its
 	collections, title, description and subjects, and either upload while
 	crawling or upload a finished crawl with its Upload button (which runs
-	`grab-site --upload-only`);
+	`grab-site --upload-only`), or with Upload and delete, which deletes each
+	file from the disk once archive.org has it;
 *	start `gs-server` if the dashboard isn't running yet, and open it.
 
 ![the grab-site --gui form](https://raw.githubusercontent.com/goodvids56/grab-site-rust/master/images/gui.png)
@@ -468,6 +469,16 @@ item the crawl uploaded into, or else the default item; the other `--ia-*`
 options work as with `--upload-to-ia`.  Run it again to retry files that
 failed.  Add `--finished-warc-dir` if the crawl moved its WARCs there.  A crawl
 that was interrupted must be finished with `--resume` first.
+
+To free the disk space as you go, add `--ia-delete-after-upload`: each WARC,
+meta WARC and CDX is deleted as soon as archive.org has it, both while
+crawling with `--upload-to-ia` and with `--upload-only`.  A file whose upload
+fails is kept, and the rest of the crawl directory (the URL queue, logs and
+control files) is never deleted:
+
+```
+grab-site --upload-only --dir=DIR --ia-delete-after-upload
+```
 
 ### Logging in
 
