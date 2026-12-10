@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { installGlobals, makeEl } from "./dom-stub.mjs";
 
 installGlobals();
-const { JobsRenderer } = await import("../../src/libgrabsite/dashboard/renderer.js");
+const { JobsRenderer } = await import("../../assets/dashboard/renderer.js");
 
 function makeRenderer() {
   const container = makeEl("div");

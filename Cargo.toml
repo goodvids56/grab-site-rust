@@ -1,0 +1,66 @@
+[package]
+name = "grab-site"
+version = "4.0.0"
+edition = "2024"
+rust-version = "1.85"
+description = "The archivist's web crawler: WARC output, dashboard for all crawls, dynamic ignore patterns"
+license = "MIT"
+authors = ["Ivan Kozik <ivan@ludios.org>"]
+readme = "README.md"
+repository = "https://github.com/ArchiveTeam/grab-site"
+include = ["src/**/*", "assets/**/*", "ignore_sets/*", "README.md", "LICENSE", "Cargo.toml", "Cargo.lock"]
+
+[lib]
+name = "grabsite"
+path = "src/lib.rs"
+
+[[bin]]
+name = "grab-site"
+path = "src/bin/grab_site.rs"
+
+[[bin]]
+name = "gs-server"
+path = "src/bin/gs_server.rs"
+
+[[bin]]
+name = "gs-dump-urls"
+path = "src/bin/gs_dump_urls.rs"
+
+[[bin]]
+name = "dupespotter"
+path = "src/bin/dupespotter.rs"
+
+[dependencies]
+anyhow = "1"
+axum = { version = "0.8", features = ["ws"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+clap = { version = "4", features = ["derive"] }
+data-encoding = "2"
+fancy-regex = "0.14"
+flate2 = "1"
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+heed = "0.22"
+html5ever = "0.31"
+httparse = "1"
+log = { version = "0.4", features = ["std"] }
+md-5 = "0.10"
+percent-encoding = "2"
+rand = "0.9"
+regex = "1"
+rusqlite = { version = "0.37", features = ["bundled"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha1 = "0.10"
+shell-words = "1"
+similar = "2"
+tempfile = "3"
+tokio = { version = "1", features = ["full"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12", "logging"] }
+tokio-tungstenite = "0.29"
+url = "2"
+uuid = { version = "1", features = ["v4"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 4
