@@ -344,8 +344,8 @@ pub const SCANNER: &str = "https://github.com/goodvids56/grab-site-rust";
 /// The collection new items go into unless --ia-collection is given.
 pub const DEFAULT_COLLECTION: &str = "opensource_media";
 pub const DEFAULT_ITEM: &str = "web-crawl-{domain}-{datetime}";
-pub const DEFAULT_TITLE: &str = "Web Crawl of {domain} {date} {time} UTC";
-pub const DEFAULT_DESCRIPTION: &str = "Web crawl of {url} on {date} {time} UTC";
+pub const DEFAULT_TITLE: &str = "Web Crawl of {domain} {date} {time}";
+pub const DEFAULT_DESCRIPTION: &str = "Web crawl of {url} on {date} {time}";
 pub const DEFAULT_SUBJECTS: [&str; 2] = ["Web Crawl", "{domain}"];
 /// The file in a crawl directory that remembers the item, so a resumed
 /// crawl uploads into the same one.
@@ -1058,11 +1058,11 @@ mod tests {
         assert_eq!(get(&defaults, "collection"), ["opensource_media"]);
         assert_eq!(
             get(&defaults, "title"),
-            ["Web Crawl of www.example.com 2026-01-02 03:04:05 UTC"]
+            ["Web Crawl of www.example.com 2026-01-02 03:04:05"]
         );
         assert_eq!(
             get(&defaults, "description"),
-            ["Web crawl of https://www.example.com/a b on 2026-01-02 03:04:05 UTC"]
+            ["Web crawl of https://www.example.com/a b on 2026-01-02 03:04:05"]
         );
         assert_eq!(get(&defaults, "date"), ["2026-01-02"]);
         assert_eq!(get(&defaults, "subject"), ["Web Crawl", "www.example.com"]);

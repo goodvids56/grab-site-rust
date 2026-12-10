@@ -435,8 +435,8 @@ and the error says how to upload them later.
 | --- | --- |
 | `--ia-item ITEM` | The item to upload into, created if needed (default `web-crawl-{domain}-{datetime}`). |
 | `--ia-collection NAME` | The collection; repeat for several (default `opensource_media`). |
-| `--ia-title TITLE` | The title (default `Web Crawl of {domain} {date} {time} UTC`). |
-| `--ia-description TEXT` | The description (default `Web crawl of {url} on {date} {time} UTC`). |
+| `--ia-title TITLE` | The title (default `Web Crawl of {domain} {date} {time}`). |
+| `--ia-description TEXT` | The description (default `Web crawl of {url} on {date} {time}`). |
 | `--ia-subject SUBJECT` | A subject (keyword); repeat for several (default `Web Crawl` and `{domain}`). |
 | `--ia-mediatype TYPE` | The media type (default `web`). |
 | `--ia-meta KEY:VALUE` | Any other metadata field; repeat for several values. Replaces the default of the same key, such as `scanner`. |
@@ -474,8 +474,8 @@ With no `--ia-*` options, a crawl of `https://www.example.com/` started at
 | identifier | `web-crawl-www.example.com-20261210140322` |
 | mediatype | `web` |
 | collection | `opensource_media` |
-| title | `Web Crawl of www.example.com 2026-12-10 14:03:22 UTC` |
-| description | `Web crawl of https://www.example.com/ on 2026-12-10 14:03:22 UTC` |
+| title | `Web Crawl of www.example.com 2026-12-10 14:03:22` |
+| description | `Web crawl of https://www.example.com/ on 2026-12-10 14:03:22` |
 | date | `2026-12-10` |
 | subject | `Web Crawl`, `www.example.com` |
 | scanner | `https://github.com/goodvids56/grab-site-rust` |
