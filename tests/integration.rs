@@ -989,7 +989,7 @@ fn resume_uploads_segments_of_the_interrupted_run() {
     assert_eq!(h["x-archive-meta-collection"], "opensource_media");
     assert_eq!(
         h["x-archive-meta-title"],
-        format!("Web Crawl of 127.0.0.1 {date} {time}")
+        format!("Web Crawl 127.0.0.1 {date} {time}")
     );
     assert_eq!(
         h["x-archive-meta-description"],

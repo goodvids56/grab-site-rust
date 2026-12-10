@@ -280,7 +280,7 @@ pub struct IaArgs {
     #[arg(long = "ia-collection", value_name = "NAME")]
     pub collection: Vec<String>,
 
-    /// The item's title (default: "Web Crawl of {domain} {date} {time}").
+    /// The item's title (default: "Web Crawl {domain} {date} {time}").
     #[arg(long = "ia-title", value_name = "TITLE")]
     pub title: Option<String>,
 
