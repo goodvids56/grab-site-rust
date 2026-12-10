@@ -82,7 +82,11 @@ pub struct IaUpload {
 
 /// WARC segments of warc_name, in dirs, that are not listed in uploaded:
 /// finished by an interrupted run but not uploaded yet.
-fn unuploaded_segments(dirs: &[&Path], warc_name: &str, uploaded: &[String]) -> Vec<PathBuf> {
+pub(crate) fn unuploaded_segments(
+    dirs: &[&Path],
+    warc_name: &str,
+    uploaded: &[String],
+) -> Vec<PathBuf> {
     let mut found = Vec::new();
     for dir in dirs {
         let Ok(entries) = std::fs::read_dir(dir) else {

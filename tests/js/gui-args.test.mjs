@@ -1,7 +1,7 @@
 // Run with: node --test tests/js/
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { buildArgs, commandLine, shellQuote, splitUrls } from "../../assets/gui/args.js";
+import { buildArgs, commandLine, iaArgs, shellQuote, splitUrls } from "../../assets/gui/args.js";
 
 describe("buildArgs", () => {
   test("fields left at grab-site's defaults add no options", () => {
@@ -52,5 +52,47 @@ describe("commandLine", () => {
     assert.equal(commandLine([], ["-x"]), "grab-site -- -x");
     assert.equal(shellQuote("it's"), `'it'\\''s'`);
     assert.deepEqual(splitUrls(undefined), []);
+  });
+});
+
+describe("iaArgs", () => {
+  test("empty settings give no options; filled ones give --ia-* options", () => {
+    assert.deepEqual(iaArgs({}), []);
+    assert.deepEqual(iaArgs({ warc: true, meta: true, cdx: true, item: " " }), []);
+    assert.deepEqual(
+      iaArgs({
+        item: "crawl-{domain}",
+        collections: "a, b  c",
+        title: "T",
+        subjects: "one, two ,",
+        warc: true,
+        meta: false,
+        cdx: true,
+        derive: true,
+        deleteAfterUpload: true,
+      }),
+      [
+        "--ia-item=crawl-{domain}",
+        "--ia-collection=a",
+        "--ia-collection=b",
+        "--ia-collection=c",
+        "--ia-title=T",
+        "--ia-subject=one",
+        "--ia-subject=two",
+        "--ia-files=warc,cdx",
+        "--ia-derive",
+        "--ia-delete-after-upload",
+      ],
+    );
+  });
+
+  test("buildArgs adds them only with Upload to archive.org checked", () => {
+    const ia = { item: "x", atEnd: true };
+    assert.deepEqual(buildArgs({ ia }).options, []);
+    assert.deepEqual(buildArgs({ uploadToIa: true, ia }).options, [
+      "--upload-to-ia",
+      "--ia-item=x",
+      "--ia-upload-at-end",
+    ]);
   });
 });

@@ -212,6 +212,16 @@ pub struct Args {
     #[arg(long, help_heading = "archive.org upload")]
     pub upload_to_ia: bool,
 
+    /// Instead of crawling, upload the crawl in --dir to archive.org: those
+    /// of its WARCs, meta WARC and CDX (as --ia-files chooses) that were not
+    /// uploaded yet.  Use this for a crawl that ran without --upload-to-ia, or
+    /// whose uploads failed; the crawl must be over.  The item is --ia-item,
+    /// or else the one the crawl uploaded into, or else the default.  Give
+    /// --finished-warc-dir too if the crawl moved its WARCs there.
+    #[arg(long, help_heading = "archive.org upload", requires = "dir",
+          conflicts_with_all = ["start_url", "input_file", "resume", "gui"])]
+    pub upload_only: bool,
+
     /// Wait until the crawl is over before uploading anything, instead of
     /// uploading each WARC as soon as it is finished.
     #[arg(long, help_heading = "archive.org upload")]
@@ -650,6 +660,20 @@ mod tests {
             &["--gui", "--resume", "--dir=d"],
             &["--gui-port=8080", "http://e.com/"],
             &["--no-browser", "http://e.com/"],
+        ] {
+            assert!(parse(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn upload_only_options() {
+        let (a, _) = parse(&["--upload-only", "--dir=d", "--ia-item=x"]).unwrap();
+        assert!(a.upload_only && !a.upload_to_ia);
+        for bad in [
+            &["--upload-only"][..],
+            &["--upload-only", "--dir=d", "http://e.com/"],
+            &["--upload-only", "--dir=d", "--resume"],
+            &["--upload-only", "--dir=d", "--gui"],
         ] {
             assert!(parse(bad).is_err(), "{bad:?}");
         }

@@ -45,7 +45,14 @@ const MAX_LINE_CHARS: usize = 8192;
 
 /// Options that name what a crawl crawls and where. Resuming a crawl takes
 /// them from its directory, so they are left out of its command line.
-const NOT_FOR_RESUME: &[&str] = &["start_url", "input_file", "id", "dir", "resume"];
+const NOT_FOR_RESUME: &[&str] = &[
+    "start_url",
+    "input_file",
+    "id",
+    "dir",
+    "resume",
+    "upload_only",
+];
 
 /// A crawl to start: the arguments for grab-site (after the program name),
 /// the crawl directory they will use, and a name for the page to show.
@@ -98,13 +105,14 @@ pub fn prepare(
     if args.gui {
         return Err("--gui cannot be used for a crawl".into());
     }
-    if args.resume {
+    if args.resume || args.upload_only {
         let Some(dir) = &args.dir else {
-            return Err("--resume requires --dir".into());
+            return Err("--resume and --upload-only require --dir".into());
         };
+        let what = if args.upload_only { "Upload" } else { "Resume" };
         return Ok(Prepared {
             dir: cwd.join(dir),
-            label: format!("Resume {dir}"),
+            label: format!("{what} {dir}"),
             argv: full,
         });
     }
@@ -235,6 +243,10 @@ impl JobState {
 
 struct Job {
     n: u64,
+    /// Whether this is a grab-site --upload-only job rather than a crawl.
+    upload: bool,
+    /// The crawl's id, when known.
+    ident: Option<String>,
     argv: Vec<String>,
     command: String,
     label: String,
@@ -253,6 +265,8 @@ impl Job {
     fn summary(&self) -> Value {
         json!({
             "n": self.n,
+            "kind": if self.upload { "upload" } else { "crawl" },
+            "ident": self.ident,
             "label": self.label,
             "dir": self.dir.display().to_string(),
             "command": self.command,
@@ -393,9 +407,21 @@ impl Gui {
         let n = self.next_n.fetch_add(1, Ordering::SeqCst);
         let kill = Arc::new(Notify::new());
         let command = command_line(&p.argv);
-        println!("Started crawl {n}: {command}");
+        let parsed = parse(&p.argv).ok();
+        let upload = parsed.as_ref().is_some_and(|a| a.upload_only);
+        // A new crawl is given its id; a resumed one has it in DIR.
+        let ident = parsed.and_then(|a| a.id).or_else(|| {
+            std::fs::read_to_string(p.dir.join("id"))
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+        });
+        let what = if upload { "upload" } else { "crawl" };
+        println!("Started {what} {n}: {command}");
         self.jobs.lock().unwrap().push(Job {
             n,
+            upload,
+            ident,
             argv: p.argv,
             command,
             label: p.label,
@@ -437,11 +463,7 @@ impl Gui {
                     Some(c) => format!("exit code {c}"),
                     None => "no exit code".into(),
                 };
-                println!(
-                    "Crawl {n} ({}) ended: {}, {how}",
-                    job.label,
-                    job.state.name()
-                );
+                println!("Job {n} ({}) ended: {}, {how}", job.label, job.state.name());
             });
         });
         Ok(n)
@@ -452,6 +474,9 @@ impl Gui {
         self.with_job(n, |job| {
             if !job.state.running() {
                 return Err("The crawl is not running".to_string());
+            }
+            if job.upload {
+                return Err("An upload cannot be stopped gracefully; use Kill".to_string());
             }
             if !job.dir.is_dir() {
                 return Err(format!(
@@ -484,6 +509,23 @@ impl Gui {
             }
         }
         running.len()
+    }
+
+    /// Refuse to start a job in a directory that a running job uses.
+    fn refuse_busy(&self, dir: &Path) -> Result<(), Response> {
+        let busy = self
+            .jobs
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|j| j.state.running() && j.dir == dir);
+        if busy {
+            return Err(error(
+                StatusCode::CONFLICT,
+                format!("A crawl or upload is already running in {}", dir.display()),
+            ));
+        }
+        Ok(())
     }
 
     fn running_count(&self) -> usize {
@@ -602,17 +644,8 @@ async fn start(State(gui): St, headers: HeaderMap, Json(req): Json<StartRequest>
         Ok(p) => p,
         Err(e) => return error(StatusCode::BAD_REQUEST, e),
     };
-    let running_in_dir = gui
-        .jobs
-        .lock()
-        .unwrap()
-        .iter()
-        .any(|j| j.state.running() && j.dir == prepared.dir);
-    if running_in_dir {
-        return error(
-            StatusCode::CONFLICT,
-            format!("A crawl is already running in {}", prepared.dir.display()),
-        );
+    if let Err(r) = gui.refuse_busy(&prepared.dir) {
+        return r;
     }
     match gui.spawn(prepared) {
         Ok(n) => Json(json!({ "n": n })).into_response(),
@@ -691,6 +724,10 @@ async fn resume(State(gui): St, headers: HeaderMap, UrlPath(n): UrlPath<u64>) ->
         if job.state.running() {
             return Err("The crawl is still running".to_string());
         }
+        if job.upload {
+            // Try the upload again: files uploaded already are skipped.
+            return Ok((job.argv.clone(), job.dir.clone(), job.label.clone()));
+        }
         let argv = resume_argv(&job.argv, &job.dir);
         let label = format!("Resume {}", job.label.trim_start_matches("Resume "));
         Ok((argv, job.dir.clone(), label))
@@ -703,10 +740,151 @@ async fn resume(State(gui): St, headers: HeaderMap, UrlPath(n): UrlPath<u64>) ->
     if let Err(e) = parse(&argv) {
         return error(StatusCode::BAD_REQUEST, e);
     }
+    if let Err(r) = gui.refuse_busy(&dir) {
+        return r;
+    }
     match gui.spawn(Prepared { argv, dir, label }) {
         Ok(n) => Json(json!({ "n": n })).into_response(),
         Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, e),
     }
+}
+
+/// The command line that uploads the crawl started with `argv` in `dir`
+/// with `--upload-only`, with the --ia-* options in `options`.
+pub fn upload_argv(argv: &[String], dir: &Path, options: &[String]) -> Result<Vec<String>, String> {
+    if let Some(bad) = options.iter().find(|o| !o.starts_with("--ia-")) {
+        return Err(format!("{bad:?} is not an --ia-* option"));
+    }
+    let mut out = vec![
+        "--upload-only".to_string(),
+        format!("--dir={}", dir.display()),
+    ];
+    // The crawl may have moved its WARCs there.
+    if let Some(finished) = parse(argv).ok().and_then(|a| a.finished_warc_dir) {
+        out.push(format!("--finished-warc-dir={finished}"));
+    }
+    out.extend(options.iter().cloned());
+    parse(&out)?;
+    Ok(out)
+}
+
+#[derive(Deserialize)]
+struct UploadRequest {
+    #[serde(default)]
+    options: Vec<String>,
+}
+
+async fn upload(
+    State(gui): St,
+    headers: HeaderMap,
+    UrlPath(n): UrlPath<u64>,
+    Json(req): Json<UploadRequest>,
+) -> Response {
+    if let Err(r) = gui.check(&headers, true) {
+        return r;
+    }
+    let found = gui.with_job(n, |job| {
+        if job.upload {
+            return Err((
+                StatusCode::CONFLICT,
+                "This is an upload, not a crawl".to_string(),
+            ));
+        }
+        if job.state.running() {
+            return Err((
+                StatusCode::CONFLICT,
+                "The crawl is still running".to_string(),
+            ));
+        }
+        let argv = upload_argv(&job.argv, &job.dir, &req.options)
+            .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+        let label = format!("Upload {}", job.label);
+        Ok((argv, job.dir.clone(), label))
+    });
+    let (argv, dir, label) = match found {
+        Some(Ok(found)) => found,
+        Some(Err((status, e))) => return error(status, e),
+        None => return error(StatusCode::NOT_FOUND, "No such crawl"),
+    };
+    if let Err(r) = gui.refuse_busy(&dir) {
+        return r;
+    }
+    match gui.spawn(Prepared { argv, dir, label }) {
+        Ok(n) => Json(json!({ "n": n })).into_response(),
+        Err(e) => error(StatusCode::INTERNAL_SERVER_ERROR, e),
+    }
+}
+
+/// The archive.org keys crawls will use, and where a login saves them.
+fn ia_status() -> Value {
+    let (source, problem) = match crate::ia::credentials_source() {
+        Ok(source) => (Some(source), None),
+        Err(problem) => (None, Some(problem)),
+    };
+    json!({
+        "source": source,
+        "problem": problem,
+        "save_path": crate::ia::default_config_path().map(|p| p.display().to_string()),
+    })
+}
+
+async fn get_ia(State(gui): St, headers: HeaderMap) -> Response {
+    if let Err(r) = gui.check(&headers, true) {
+        return r;
+    }
+    Json(ia_status()).into_response()
+}
+
+#[derive(Deserialize)]
+struct IaLogin {
+    email: Option<String>,
+    password: Option<String>,
+    access: Option<String>,
+    secret: Option<String>,
+}
+
+/// Save archive.org keys where `gs-ia-upload login` saves them: the keys
+/// given, or those of the account an email address and password log in to.
+async fn ia_login(State(gui): St, headers: HeaderMap, Json(req): Json<IaLogin>) -> Response {
+    if let Err(r) = gui.check(&headers, true) {
+        return r;
+    }
+    let given = |v: &Option<String>| {
+        v.as_deref()
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+            .map(String::from)
+    };
+    let creds = match (
+        given(&req.access),
+        given(&req.secret),
+        given(&req.email),
+        &req.password,
+    ) {
+        (Some(access), Some(secret), _, _) => crate::ia::Credentials::new(&access, &secret),
+        (None, None, Some(email), Some(password)) if !password.is_empty() => {
+            crate::ia::login(&crate::ia::login_url(), &email, password).await
+        }
+        _ => Err("Give an email address and password, or an access key and secret key".into()),
+    };
+    let creds = match creds {
+        Ok(c) => c,
+        Err(e) => return error(StatusCode::BAD_REQUEST, e),
+    };
+    let Some(path) = crate::ia::default_config_path() else {
+        return error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Cannot find your home directory to save the keys in",
+        );
+    };
+    if let Err(e) = crate::ia::save_config(&path, &creds) {
+        return error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            format!("Cannot save {}: {e}", path.display()),
+        );
+    }
+    println!("Saved archive.org keys to {}", path.display());
+    Json(ia_status()).into_response()
 }
 
 async fn dismiss(State(gui): St, headers: HeaderMap, UrlPath(n): UrlPath<u64>) -> Response {
@@ -859,6 +1037,9 @@ pub fn router(gui: Arc<Gui>) -> axum::Router {
             "/api/jobs/{n}/controls",
             get(get_controls).post(set_controls),
         )
+        .route("/api/jobs/{n}/upload", post(upload))
+        .route("/api/ia", get(get_ia))
+        .route("/api/ia/login", post(ia_login))
         .route("/api/gs-server", post(start_gs_server))
         .fallback(get(page))
         .with_state(gui)
@@ -1098,6 +1279,47 @@ mod tests {
         let resumed = resume_argv(&s(&["--resume", "--dir=/a", "--igon"]), Path::new("/a"));
         assert_eq!(resumed, s(&["--igon", "--resume", "--dir=/a"]));
         assert!(parse(&resumed).is_ok());
+    }
+
+    #[test]
+    fn upload_jobs() {
+        let p = prep(&["--upload-only", "--dir=old", "--ia-item=x"], &[], "").unwrap();
+        assert_eq!(p.dir, Path::new("/work/old"));
+        assert_eq!(p.label, "Upload old");
+        assert!(prep(&["--upload-only"], &[], "").is_err());
+
+        let crawl = s(&["--finished-warc-dir=/done", "http://e.com/"]);
+        let argv = upload_argv(
+            &crawl,
+            Path::new("/work/c"),
+            &s(&["--ia-item=x", "--ia-derive"]),
+        );
+        assert_eq!(
+            argv.unwrap(),
+            s(&[
+                "--upload-only",
+                "--dir=/work/c",
+                "--finished-warc-dir=/done",
+                "--ia-item=x",
+                "--ia-derive",
+            ])
+        );
+        let argv = upload_argv(&s(&["http://e.com/"]), Path::new("/c"), &[]).unwrap();
+        assert_eq!(argv, s(&["--upload-only", "--dir=/c"]));
+        for bad in [&["--delay=5"][..], &["--ia-files=nope"], &["--ia-tries=0"]] {
+            assert!(
+                upload_argv(&crawl, Path::new("/c"), &s(bad)).is_err(),
+                "{bad:?}"
+            );
+        }
+        // Resuming leaves --upload-only out.
+        assert_eq!(
+            resume_argv(
+                &s(&["--upload-only", "--dir=/c", "--igon"]),
+                Path::new("/c")
+            ),
+            s(&["--igon", "--resume", "--dir=/c"])
+        );
     }
 
     #[test]

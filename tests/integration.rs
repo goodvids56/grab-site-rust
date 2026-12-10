@@ -1068,7 +1068,11 @@ impl Drop for GuiProcess {
 
 impl GuiProcess {
     fn start(cwd: &Path, dashboard_port: u16) -> GuiProcess {
-        let mut child = Command::new(GRAB_SITE)
+        GuiProcess::start_with(Command::new(GRAB_SITE), cwd, dashboard_port)
+    }
+
+    fn start_with(mut command: Command, cwd: &Path, dashboard_port: u16) -> GuiProcess {
+        let mut child = command
             .args(["--gui", "--no-browser"])
             .current_dir(cwd)
             .env("GRAB_SITE_PORT", dashboard_port.to_string())
@@ -1277,4 +1281,182 @@ fn gui_starts_stops_and_resumes_crawls() {
     assert!(job["command"].as_str().unwrap().contains("--resume"));
     assert!(gui.log_text(resumed).contains("Resuming crawl"));
     assert_eq!(dump(&dir.join("wpull.db"), "done").len(), 31);
+}
+
+/// The names of the files PUT to the fake archive.org.
+fn put_names(puts: &IaPuts) -> Vec<String> {
+    puts.lock()
+        .unwrap()
+        .iter()
+        .map(|p| p.path.rsplit('/').next().unwrap().to_string())
+        .collect()
+}
+
+#[test]
+fn upload_only_uploads_what_was_not_uploaded() {
+    let (site, _hits) = start_site(0);
+    let (ia, puts) = start_fake_ia();
+    let work = tempfile::tempdir().unwrap();
+    let out = run(
+        GRAB_SITE,
+        &[
+            "--dir=c",
+            "--id=feedface",
+            "--no-sitemaps",
+            "--warc-max-size=1",
+            &site,
+        ],
+        work.path(),
+        free_port(),
+    );
+    assert_eq!(out.code, 8, "{}{}", out.stdout, out.stderr);
+    let dir = work.path().join("c");
+    let warc_name = std::fs::read_to_string(dir.join("warc_name")).unwrap();
+    let first = format!("{}-00000.warc.gz", warc_name.trim());
+    // As if an earlier upload had sent the first segment.
+    std::fs::write(dir.join("ia_uploaded"), format!("{first}\n")).unwrap();
+
+    let upload = || {
+        ia_command(GRAB_SITE, work.path(), &ia)
+            .env("IA_ACCESS_KEY", "AK")
+            .env("IA_SECRET_KEY", "SK")
+            .current_dir(work.path())
+            .args([
+                "--upload-only",
+                "--dir=c",
+                "--ia-item=up-{id8}",
+                "--ia-derive",
+            ])
+            .output()
+            .unwrap()
+    };
+    let out = upload();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{stdout}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let names = put_names(&puts);
+    let n = names.len();
+    assert!(n >= 3 && !names.contains(&first), "{names:?}");
+    assert!(names[..n - 2].iter().all(|n| n.ends_with(".warc.gz")));
+    assert!(names[n - 2].ends_with("-meta.warc.gz"), "{names:?}");
+    assert!(names[n - 1].ends_with(".cdx"), "{names:?}");
+    let all = puts.lock().unwrap().clone();
+    for p in &all {
+        assert!(p.path.starts_with("/up-feedface/"), "{}", p.path);
+        assert_eq!(p.headers["authorization"], "LOW AK:SK");
+        // The defaults name the crawl, as with --upload-to-ia.
+        assert!(p.headers["x-archive-meta-title"].starts_with("Web Crawl 127.0.0.1 "));
+        assert!(
+            p.headers["x-archive-meta-description"].starts_with(&format!("Web crawl of {site}"))
+        );
+    }
+    assert_eq!(all[n - 1].headers["x-archive-queue-derive"], "1");
+    assert_eq!(
+        std::fs::read_to_string(dir.join("ia_item")).unwrap(),
+        "up-feedface\n"
+    );
+    let recorded = std::fs::read_to_string(dir.join("ia_uploaded")).unwrap();
+    assert_eq!(recorded.lines().count(), n + 1);
+
+    // Everything is uploaded now.
+    let out = upload();
+    assert_eq!(out.status.code(), Some(0));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("Nothing to upload"));
+    assert_eq!(puts.lock().unwrap().len(), n);
+
+    // An interrupted crawl must be resumed first.
+    std::fs::write(
+        dir.join(format!("{}-00009.warc.gz-wpullinc", warc_name.trim())),
+        "0",
+    )
+    .unwrap();
+    let out = upload();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("unfinished WARC"));
+}
+
+#[test]
+fn gui_logs_in_to_archive_org_and_uploads_a_finished_crawl() {
+    let (site, _hits) = start_site(0);
+    let (ia, puts) = start_fake_ia();
+    let work = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let gui = GuiProcess::start_with(
+        ia_command(GRAB_SITE, home.path(), &ia),
+        work.path(),
+        free_port(),
+    );
+
+    let status = gui.api("GET", "/api/ia", None);
+    assert!(status["source"].is_null(), "{status}");
+    let (code, err) = gui.call(
+        "POST",
+        "/api/ia/login",
+        Some(&gui.token.clone()),
+        Some(serde_json::json!({"email": "me@example.com", "password": "wrong"})),
+    );
+    assert_eq!(code, 400);
+    assert!(
+        err["error"].as_str().unwrap().contains("wrong password"),
+        "{err}"
+    );
+    let status = gui.api(
+        "POST",
+        "/api/ia/login",
+        Some(serde_json::json!({"email": "me@example.com", "password": "hunter2"})),
+    );
+    let saved = status["source"].as_str().unwrap().to_string();
+    assert!(
+        std::fs::read_to_string(&saved)
+            .unwrap()
+            .contains("access = LOGINAK")
+    );
+
+    let n = gui.api(
+        "POST",
+        "/api/start",
+        Some(serde_json::json!({
+            "options": ["--1", "--no-sitemaps", "--dir=c"],
+            "urls": [format!("{site}page2.html")],
+        })),
+    )["n"]
+        .as_u64()
+        .unwrap();
+    assert_eq!(
+        gui.wait_until_ended(n)["state"],
+        "finished",
+        "{}",
+        gui.log_text(n)
+    );
+
+    // Only --ia-* options are accepted for an upload.
+    let (code, _) = gui.call(
+        "POST",
+        &format!("/api/jobs/{n}/upload"),
+        Some(&gui.token.clone()),
+        Some(serde_json::json!({"options": ["--delay=5"]})),
+    );
+    assert_eq!(code, 400);
+    let up = gui.api(
+        "POST",
+        &format!("/api/jobs/{n}/upload"),
+        Some(serde_json::json!({"options": ["--ia-item=gui-test", "--ia-files=warc,cdx"]})),
+    )["n"]
+        .as_u64()
+        .unwrap();
+    let job = gui.wait_until_ended(up);
+    assert_eq!(job["state"], "finished", "{}", gui.log_text(up));
+    assert_eq!(job["kind"], "upload");
+    assert!(gui.log_text(up).contains("Done: "), "{}", gui.log_text(up));
+    let names = put_names(&puts);
+    assert_eq!(names.len(), 2, "{names:?}");
+    assert!(names[0].ends_with("-00000.warc.gz") && names[1].ends_with(".cdx"));
+    for p in puts.lock().unwrap().iter() {
+        assert!(p.path.starts_with("/gui-test/"), "{}", p.path);
+        assert_eq!(p.headers["authorization"], "LOW LOGINAK:LOGINSK");
+    }
 }

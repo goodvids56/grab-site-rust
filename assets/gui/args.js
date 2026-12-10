@@ -19,7 +19,6 @@ const FLAGS = [
 	["noSitemaps", "--no-sitemaps"],
 	["noDupespotter", "--no-dupespotter"],
 	["igon", "--igon"],
-	["uploadToIa", "--upload-to-ia"],
 	["debug", "--debug"],
 ];
 
@@ -36,6 +35,42 @@ const VALUES = [
 	["importIgnores", "import-ignores"],
 	["ua", "ua"],
 ];
+
+/**
+ * The --ia-* options for archive.org settings: the item, its metadata, which
+ * files to upload, and what to do after. Shared by crawls started with
+ * --upload-to-ia and by uploads of finished crawls (--upload-only).
+ */
+export function iaArgs(ia = {}) {
+	const options = [];
+	const one = (name, value) => {
+		value = String(value ?? "").trim();
+		if (value) {
+			options.push(`--ia-${name}=${value}`);
+		}
+	};
+	one("item", ia.item);
+	for (const c of String(ia.collections ?? "").split(/[\s,]+/).filter(Boolean)) {
+		options.push(`--ia-collection=${c}`);
+	}
+	one("title", ia.title);
+	one("description", ia.description);
+	one("mediatype", ia.mediatype);
+	for (const subject of String(ia.subjects ?? "").split(",").map((x) => x.trim()).filter(Boolean)) {
+		options.push(`--ia-subject=${subject}`);
+	}
+	const files = ["warc", "meta", "cdx"].filter((f) => ia[f] ?? true);
+	if (files.length < 3) {
+		options.push(`--ia-files=${files.join(",")}`);
+	}
+	if (ia.derive) {
+		options.push("--ia-derive");
+	}
+	if (ia.deleteAfterUpload) {
+		options.push("--ia-delete-after-upload");
+	}
+	return options;
+}
 
 /** Split the start URL box: one or more URLs per line, separated by spaces. */
 export function splitUrls(text) {
@@ -61,6 +96,12 @@ export function buildArgs(form) {
 	for (const [key, flag] of FLAGS) {
 		if (form[key]) {
 			options.push(flag);
+		}
+	}
+	if (form.uploadToIa) {
+		options.push("--upload-to-ia", ...iaArgs(form.ia));
+		if (form.ia?.atEnd) {
+			options.push("--ia-upload-at-end");
 		}
 	}
 	return { options, urls: splitUrls(form.urls) };

@@ -56,7 +56,8 @@ impl std::fmt::Debug for Credentials {
 }
 
 impl Credentials {
-    fn new(access: &str, secret: &str) -> Result<Credentials, String> {
+    /// Check and trim a pair of keys.
+    pub fn new(access: &str, secret: &str) -> Result<Credentials, String> {
         let (access, secret) = (access.trim(), secret.trim());
         if access.is_empty() || secret.is_empty() {
             return Err("the access key and secret key must not be empty".into());
@@ -263,6 +264,28 @@ pub async fn resolve_credentials(config: Option<&Path>) -> Result<Credentials, S
          or set IA_EMAIL and IA_PASSWORD"
             .into(),
     )
+}
+
+/// Where [`resolve_credentials`] would find keys (with no config file named),
+/// found without logging in: Ok(a description of the place), or Err(why none
+/// will be found).
+pub fn credentials_source() -> Result<String, String> {
+    match (env_nonempty("IA_ACCESS_KEY"), env_nonempty("IA_SECRET_KEY")) {
+        (Some(_), Some(_)) => return Ok("IA_ACCESS_KEY and IA_SECRET_KEY".into()),
+        (None, None) => {}
+        _ => return Err("only one of IA_ACCESS_KEY and IA_SECRET_KEY is set".into()),
+    }
+    match (env_nonempty("IA_EMAIL"), std::env::var("IA_PASSWORD").ok()) {
+        (Some(_), Some(p)) if !p.is_empty() => {
+            return Ok("IA_EMAIL and IA_PASSWORD (a login for each crawl)".into());
+        }
+        (None, None) => {}
+        _ => return Err("only one of IA_EMAIL and IA_PASSWORD is set".into()),
+    }
+    match config_paths().into_iter().find(|p| p.is_file()) {
+        Some(path) => read_config(&path).map(|_| path.display().to_string()),
+        None => Err("no archive.org keys found".into()),
+    }
 }
 
 fn http_client() -> Result<reqwest::Client, String> {
