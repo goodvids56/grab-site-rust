@@ -296,7 +296,7 @@ fn ia_tries_arg(s: &str) -> Result<u32, String> {
 pub struct IaArgs {
     /// The archive.org item to upload into, created if it does not exist;
     /// may hold placeholders (default for grab-site:
-    /// "web-crawl-{domain}-{datetime}").  Characters that identifiers can't
+    /// "webcrawl-{domain}-{datetime}").  Characters that identifiers can't
     /// hold become '-'.  A resumed crawl keeps the item it started with.
     #[arg(long = "ia-item", value_name = "ITEM")]
     pub item: Option<String>,

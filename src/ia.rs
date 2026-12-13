@@ -369,7 +369,7 @@ pub const SCANNER: &str = concat!(
 );
 /// The collection new items go into unless --ia-collection is given.
 pub const DEFAULT_COLLECTION: &str = "opensource_media";
-pub const DEFAULT_ITEM: &str = "web-crawl-{domain}-{datetime}";
+pub const DEFAULT_ITEM: &str = "webcrawl-{domain}-{datetime}";
 pub const DEFAULT_TITLE: &str = "Web Crawl {domain} {date} {time}";
 pub const DEFAULT_DESCRIPTION: &str = "Web crawl of {url} on {date} {time}";
 pub const DEFAULT_SUBJECTS: [&str; 2] = ["Web Crawl", "{domain}"];
@@ -455,25 +455,25 @@ fn identifier_chars(s: &str) -> String {
         .collect()
 }
 
-/// The default item, "web-crawl-{domain}-{datetime}", with the domain cut
+/// The default item, "webcrawl-{domain}-{datetime}", with the domain cut
 /// short if the whole would be longer than archive.org allows.
 pub fn default_identifier(vars: &ItemVars) -> String {
     let datetime = vars.get("datetime").unwrap_or_default();
     let domain = identifier_chars(&vars.domain());
-    let room = MAX_IDENTIFIER_LEN - "web-crawl-".len() - 1 - datetime.len();
+    let room = MAX_IDENTIFIER_LEN - "webcrawl-".len() - 1 - datetime.len();
     let domain = domain
         .get(..room.min(domain.len()))
         .unwrap_or_default()
         .trim_matches(['-', '.', '_']);
     if domain.is_empty() {
-        format!("web-crawl-{datetime}")
+        format!("webcrawl-{datetime}")
     } else {
-        format!("web-crawl-{domain}-{datetime}")
+        format!("webcrawl-{domain}-{datetime}")
     }
 }
 
 /// The item identifier from an --ia-item template (default
-/// "web-crawl-{domain}-{datetime}"), with characters identifiers can't hold
+/// "webcrawl-{domain}-{datetime}"), with characters identifiers can't hold
 /// made '-'.
 pub fn item_identifier(template: Option<&str>, vars: &ItemVars) -> Result<String, String> {
     let Some(template) = template else {
@@ -943,20 +943,20 @@ mod tests {
         };
         assert_eq!(
             default_identifier(&vars("https://www.example.com/a?b")),
-            "web-crawl-www.example.com-20261210140322"
+            "webcrawl-www.example.com-20261210140322"
         );
         assert_eq!(
             default_identifier(&vars("file:///home/me/list.txt")),
-            "web-crawl-list.txt-20261210140322"
+            "webcrawl-list.txt-20261210140322"
         );
         assert_eq!(
             default_identifier(&vars("not a url")),
-            "web-crawl-20261210140322"
+            "webcrawl-20261210140322"
         );
         let long = format!("https://{}.example.com/", "x".repeat(150));
         let id = default_identifier(&vars(&long));
         assert_eq!(id.len(), MAX_IDENTIFIER_LEN);
-        assert!(id.starts_with("web-crawl-xxx") && id.ends_with("x-20261210140322"));
+        assert!(id.starts_with("webcrawl-xxx") && id.ends_with("x-20261210140322"));
         assert!(check_identifier(&id).is_ok());
     }
 
@@ -1069,7 +1069,7 @@ mod tests {
         );
         assert_eq!(
             item_identifier(None, &vars).unwrap(),
-            "web-crawl-www.example.com-20260102030405"
+            "webcrawl-www.example.com-20260102030405"
         );
         assert!(item_identifier(Some("{url}{url}{url}{url}"), &vars).is_err());
 

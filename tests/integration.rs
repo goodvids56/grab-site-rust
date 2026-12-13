@@ -977,10 +977,10 @@ fn resume_uploads_segments_of_the_interrupted_run() {
         "{stdout}"
     );
     let puts = puts.lock().unwrap().clone();
-    // The default item: web-crawl-{domain}-{datetime}, remembered in DIR.
+    // The default item: webcrawl-{domain}-{datetime}, remembered in DIR.
     let item = std::fs::read_to_string(dir.join("ia_item")).unwrap();
     let item = item.trim();
-    let datetime = item.strip_prefix("web-crawl-127.0.0.1-").unwrap_or("");
+    let datetime = item.strip_prefix("webcrawl-127.0.0.1-").unwrap_or("");
     assert!(
         datetime.len() == 14 && datetime.bytes().all(|b| b.is_ascii_digit()),
         "{item}"
