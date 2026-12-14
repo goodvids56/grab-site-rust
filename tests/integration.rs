@@ -403,6 +403,32 @@ fn crawl_end_to_end_with_dashboard() {
         })
     });
     let msgs = msgs.lock().unwrap();
+    // The startup line is logged as soon as the crawl starts. It must reach
+    // the dashboard as a stdout event, so the dashboard has to be installed
+    // before it is logged (upstream grab-site had this order wrong).
+    let ident = std::fs::read_to_string(dir.join("id")).unwrap();
+    let ident = ident.trim();
+    let starting = msgs
+        .iter()
+        .find(|m| {
+            m["message"]
+                .as_str()
+                .is_some_and(|s| s.starts_with("Starting crawl "))
+        })
+        .expect("startup line on the dashboard");
+    assert_eq!(starting["type"], "stdout");
+    assert_eq!(
+        starting["message"],
+        format!("Starting crawl {ident} of {site}\n")
+    );
+    assert_eq!(starting["job_data"]["ident"], ident);
+    assert!(
+        !msgs.iter().any(|m| m["type"] == "stderr"
+            && m["message"]
+                .as_str()
+                .is_some_and(|s| s.contains("Starting crawl"))),
+        "startup line must not be reported as an error"
+    );
     let download = msgs
         .iter()
         .find(|m| m["type"] == "download" && m["url"] == format!("{site}page2.html"))
