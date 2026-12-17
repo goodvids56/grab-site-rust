@@ -761,7 +761,6 @@ fn crawl_uploads_to_archive_org() {
             "--ia-subject=one",
             "--ia-subject=two",
             "--ia-meta=language:eng",
-            "--ia-derive",
             "--ia-delete-after-upload",
             "--id=0123456789abcdef",
             &site,
@@ -906,17 +905,11 @@ fn gs_ia_upload_login_then_upload() {
             c.env("IA_ACCESS_KEY", "ENVAK")
                 .env("IA_SECRET_KEY", "ENVSK");
         }
-        let out = c
-            .args([
-                "upload",
-                "--ia-item=my-item",
-                "--ia-meta=title:My files",
-                "--ia-derive",
-            ])
-            .arg(&a)
-            .arg(&b)
-            .output()
-            .unwrap();
+        c.args(["upload", "--ia-item=my-item", "--ia-meta=title:My files"]);
+        if env_keys {
+            c.arg("--no-ia-derive");
+        }
+        let out = c.arg(&a).arg(&b).output().unwrap();
         assert!(
             out.status.success(),
             "{}",
@@ -941,8 +934,11 @@ fn gs_ia_upload_login_then_upload() {
     assert_eq!(puts[2].headers["authorization"], "LOW ENVAK:ENVSK");
     assert_eq!(puts[0].body, b"aaa");
     assert_eq!(puts[0].headers["x-archive-meta-title"], "My files");
+    // Derived after the last file by default; never with --no-ia-derive.
     assert_eq!(puts[0].headers["x-archive-queue-derive"], "0");
     assert_eq!(puts[1].headers["x-archive-queue-derive"], "1");
+    assert_eq!(puts[2].headers["x-archive-queue-derive"], "0");
+    assert_eq!(puts[3].headers["x-archive-queue-derive"], "0");
     assert!(a.exists(), "kept without --ia-delete-after-upload");
 }
 
@@ -1351,7 +1347,6 @@ fn upload_only_uploads_what_was_not_uploaded() {
                 "--upload-only",
                 "--dir=c",
                 "--ia-item=up-{id8}",
-                "--ia-derive",
                 "--ia-delete-after-upload",
             ])
             .output()

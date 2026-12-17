@@ -752,7 +752,10 @@ async fn resume(State(gui): St, headers: HeaderMap, UrlPath(n): UrlPath<u64>) ->
 /// The command line that uploads the crawl started with `argv` in `dir`
 /// with `--upload-only`, with the --ia-* options in `options`.
 pub fn upload_argv(argv: &[String], dir: &Path, options: &[String]) -> Result<Vec<String>, String> {
-    if let Some(bad) = options.iter().find(|o| !o.starts_with("--ia-")) {
+    if let Some(bad) = options
+        .iter()
+        .find(|o| !o.starts_with("--ia-") && !o.starts_with("--no-ia-"))
+    {
         return Err(format!("{bad:?} is not an --ia-* option"));
     }
     let mut out = vec![
@@ -1292,7 +1295,7 @@ mod tests {
         let argv = upload_argv(
             &crawl,
             Path::new("/work/c"),
-            &s(&["--ia-item=x", "--ia-derive"]),
+            &s(&["--ia-item=x", "--no-ia-derive"]),
         );
         assert_eq!(
             argv.unwrap(),
@@ -1301,7 +1304,7 @@ mod tests {
                 "--dir=/work/c",
                 "--finished-warc-dir=/done",
                 "--ia-item=x",
-                "--ia-derive",
+                "--no-ia-derive",
             ])
         );
         let argv = upload_argv(&s(&["http://e.com/"]), Path::new("/c"), &[]).unwrap();

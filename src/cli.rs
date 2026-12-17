@@ -331,9 +331,14 @@ pub struct IaArgs {
     #[arg(long = "ia-meta", value_name = "KEY:VALUE", value_parser = ia_meta_arg)]
     pub meta: Vec<(String, String)>,
 
-    /// Ask archive.org to derive the item (index the WARCs) after the last
-    /// upload.
-    #[arg(long = "ia-derive")]
+    /// Do not ask archive.org to derive the item (index the WARCs) after the
+    /// last upload, which it otherwise does.
+    #[arg(long = "no-ia-derive", overrides_with = "derive")]
+    pub no_derive: bool,
+
+    /// Deriving is the default; --ia-derive is still accepted so that older
+    /// command lines work, and undoes an earlier --no-ia-derive.
+    #[arg(long = "ia-derive", hide = true, overrides_with = "no_derive")]
     pub derive: bool,
 
     /// Delete each local file once it has been uploaded.
@@ -663,6 +668,22 @@ mod tests {
         ] {
             assert!(parse(bad).is_err(), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn derive_is_on_unless_no_ia_derive() {
+        let derive = |args: &[&str]| {
+            let mut all = vec!["--upload-to-ia"];
+            all.extend_from_slice(args);
+            all.push("http://e.com/");
+            !parse(&all).unwrap().0.ia.no_derive
+        };
+        assert!(derive(&[]));
+        assert!(!derive(&["--no-ia-derive"]));
+        // The old --ia-derive is still accepted; the last of the two wins.
+        assert!(derive(&["--ia-derive"]));
+        assert!(derive(&["--no-ia-derive", "--ia-derive"]));
+        assert!(!derive(&["--ia-derive", "--no-ia-derive"]));
     }
 
     #[test]

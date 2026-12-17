@@ -97,7 +97,7 @@ async fn upload(mut args: IaArgs, files: Vec<PathBuf>) -> Result<(), String> {
     let mut failed = 0;
     for (i, path) in files.iter().enumerate() {
         let last = i + 1 == files.len();
-        if let Err(e) = uploader.upload(path, args.derive && last).await {
+        if let Err(e) = uploader.upload(path, !args.no_derive && last).await {
             log::error!("{e}");
             failed += 1;
         }
