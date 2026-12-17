@@ -364,7 +364,7 @@ pub fn check_identifier(id: &str) -> Result<(), String> {
 
 /// The project page and version, recorded as every item's "scanner".
 pub const SCANNER: &str = concat!(
-    "https://github.com/goodvids56/grab-site-rust ",
+    "https://github.com/goodvids56/grab-site-rust (grab site rust) ",
     env!("CARGO_PKG_VERSION")
 );
 /// The collection new items go into unless --ia-collection is given.
@@ -1096,7 +1096,7 @@ mod tests {
         assert_eq!(
             get(&defaults, "scanner"),
             [format!(
-                "https://github.com/goodvids56/grab-site-rust {}",
+                "https://github.com/goodvids56/grab-site-rust (grab site rust) {}",
                 env!("CARGO_PKG_VERSION")
             )]
         );

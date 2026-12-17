@@ -821,7 +821,7 @@ fn crawl_uploads_to_archive_org() {
     assert_eq!(
         puts[0].headers["x-archive-meta-scanner"],
         format!(
-            "https://github.com/goodvids56/grab-site-rust {}",
+            "https://github.com/goodvids56/grab-site-rust (grab site rust) {}",
             env!("CARGO_PKG_VERSION")
         )
     );
@@ -1025,7 +1025,7 @@ fn resume_uploads_segments_of_the_interrupted_run() {
     assert_eq!(
         h["x-archive-meta-scanner"],
         format!(
-            "https://github.com/goodvids56/grab-site-rust {}",
+            "https://github.com/goodvids56/grab-site-rust (grab site rust) {}",
             env!("CARGO_PKG_VERSION")
         )
     );
