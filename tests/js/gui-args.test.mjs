@@ -58,7 +58,7 @@ describe("commandLine", () => {
 describe("iaArgs", () => {
   test("empty settings give no options; filled ones give --ia-* options", () => {
     assert.deepEqual(iaArgs({}), []);
-    assert.deepEqual(iaArgs({ warc: true, meta: true, cdx: true, item: " " }), []);
+    assert.deepEqual(iaArgs({ warc: true, meta: true, cdx: true, derive: true, item: " " }), []);
     assert.deepEqual(
       iaArgs({
         item: "crawl-{domain}",
@@ -68,7 +68,7 @@ describe("iaArgs", () => {
         warc: true,
         meta: false,
         cdx: true,
-        derive: true,
+        derive: false,
         deleteAfterUpload: true,
       }),
       [
@@ -80,7 +80,7 @@ describe("iaArgs", () => {
         "--ia-subject=one",
         "--ia-subject=two",
         "--ia-files=warc,cdx",
-        "--ia-derive",
+        "--no-ia-derive",
         "--ia-delete-after-upload",
       ],
     );

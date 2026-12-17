@@ -536,7 +536,7 @@ pub fn upload_options(
 ) -> UploadOptions {
     let mut options = UploadOptions::new(item);
     options.meta = meta;
-    options.derive = ia.derive;
+    options.derive = !ia.no_derive;
     options.delete_after = ia.delete_after_upload;
     if let Some(tries) = ia.tries {
         options.tries = tries;
@@ -617,7 +617,8 @@ pub struct UploadOptions {
     pub item: String,
     /// Metadata for the item, set when the first upload creates it.
     pub meta: Vec<(String, String)>,
-    /// Ask archive.org to derive the item (index the WARCs) after the last upload.
+    /// Ask archive.org to derive the item (index the WARCs) after the last
+    /// upload (the default).
     pub derive: bool,
     /// Delete each local file once it is uploaded.
     pub delete_after: bool,
@@ -633,7 +634,7 @@ impl UploadOptions {
             endpoint: s3_url(),
             item,
             meta: Vec::new(),
-            derive: false,
+            derive: true,
             delete_after: false,
             tries: 10,
             retry_wait: Duration::from_secs(30),
@@ -880,7 +881,7 @@ async fn upload_and_record(
 
 impl UploadQueue {
     /// Start the queue. With hold, nothing is uploaded until [`finish`] is
-    /// called. With uploader.options.derive, the item is derived after the
+    /// called. Unless uploader.options.derive is off, the item is derived after the
     /// upload of a file whose name ends with ".cdx" (the last file of a crawl).
     ///
     /// [`finish`]: UploadQueue::finish
@@ -1193,7 +1194,6 @@ mod tests {
         let mut opts = UploadOptions::new("my-item".into());
         opts.endpoint = endpoint;
         opts.retry_wait = Duration::from_millis(10);
-        opts.derive = true;
         opts.delete_after = true;
         opts.meta = vec![("title".into(), "A crawl".into())];
         let up = Arc::new(Uploader::new(Credentials::new("AK", "SK").unwrap(), opts).unwrap());

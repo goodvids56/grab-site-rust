@@ -63,8 +63,8 @@ export function iaArgs(ia = {}) {
 	if (files.length < 3) {
 		options.push(`--ia-files=${files.join(",")}`);
 	}
-	if (ia.derive) {
-		options.push("--ia-derive");
+	if (ia.derive === false) {
+		options.push("--no-ia-derive");
 	}
 	if (ia.deleteAfterUpload) {
 		options.push("--ia-delete-after-upload");

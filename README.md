@@ -521,7 +521,7 @@ and the error says how to upload them later.
 | `--ia-meta KEY:VALUE` | Any other metadata field; repeat for several values. Replaces the default of the same key, such as `scanner`. |
 | `--ia-files LIST` | Which files to upload: any of `warc`, `meta` and `cdx` (default all three). |
 | `--ia-upload-at-end` | Upload nothing until the crawl is over. |
-| `--ia-derive` | Ask archive.org to derive (index) the item after the last upload. |
+| `--no-ia-derive` | Don't ask archive.org to derive (index) the item after the last upload; by default it does. |
 | `--ia-delete-after-upload` | Delete each local file once it is uploaded, to save disk space. |
 | `--ia-tries NUM` | Tries per file before giving up (default 10; waits start at 30 s and double, up to 10 minutes). |
 | `--ia-config FILE` | Read the keys from this ia.ini-style file. |
