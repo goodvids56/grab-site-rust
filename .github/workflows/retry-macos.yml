@@ -1,0 +1,95 @@
+name: Retry macOS runner failures
+
+# GitHub sometimes can't find or keep a macOS runner for a job ("The job was not
+# acquired by Runner of type hosted...", "No runner matching the specified
+# labels was found", "lost communication with the server", ...). When a Tests or
+# release run fails that way, re-run its failed jobs, and keep doing so until a
+# macOS runner picks the job up. Runs that fail for any other reason, such as a
+# failing test, are left alone.
+
+on:
+  workflow_run:
+    workflows: [Tests, Build and Release Binaries]
+    types: [completed]
+
+permissions:
+  actions: write  # Re-run failed jobs
+  checks: read    # Read the jobs' error annotations
+
+concurrency:
+  # One watcher per run: a second one waits, then finds nothing left to do.
+  group: retry-macos-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    if: contains(fromJSON('["failure", "cancelled", "timed_out"]'), github.event.workflow_run.conclusion)
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      # A safety stop, in case GitHub never provides a runner for the label.
+      MAX_ATTEMPTS: 25
+    steps:
+      - name: Re-run failed jobs until a macOS runner is found
+        run: |
+          set -euo pipefail
+          run="repos/$REPO/actions/runs/$RUN_ID"
+          pattern='not acquired by runner|no runner matching|awaiting a runner|waiting for a runner|(could not|couldn.t|can.t|cannot|unable to|failed to) (find|get|acquire|provision|allocate|assign)[a-z ]* runner|no (hosted )?runners? (is |are |were )?available|runner (has )?(lost communication|received a shutdown signal|encountered an error)|lost communication with the server'
+
+          while :; do
+            # Wait for the run's latest attempt to finish.
+            while :; do
+              info=$(gh api "$run" --jq '[.status, (.conclusion // "none"), .run_attempt] | @tsv') || { sleep 30; continue; }
+              read -r status conclusion attempt <<<"$info"
+              [ "$status" = completed ] && break
+              sleep 60
+            done
+
+            case "$conclusion" in
+              failure|cancelled|timed_out) ;;
+              *) echo "Attempt $attempt ended with '$conclusion'; nothing to retry."; exit 0 ;;
+            esac
+            if [ "$attempt" -ge "$MAX_ATTEMPTS" ]; then
+              echo "::warning::Run $RUN_ID reached $MAX_ATTEMPTS attempts; not retrying it again."
+              exit 0
+            fi
+
+            # Failed macOS jobs: id, conclusion, runner id, steps run, name.
+            macos_jobs=$(gh api "$run/attempts/$attempt/jobs?per_page=100" --jq '
+              .jobs[]
+              | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out")
+              | select((.labels // [] | any(test("macos"; "i"))) or (.name | test("macos|apple-darwin"; "i")))
+              | [.id, .conclusion, (.runner_id // 0), (.steps // [] | length), .name]
+              | @tsv')
+
+            retry=false
+            while IFS=$'\t' read -r id job_conclusion runner steps name; do
+              [ -n "$id" ] || continue
+              messages=$(gh api "repos/$REPO/check-runs/$id/annotations?per_page=100" --jq '.[].message' || true)
+              if grep -Eiq "$pattern" <<<"$messages"; then
+                echo "'$name' could not get a runner: $(grep -Ei "$pattern" <<<"$messages" | head -n 1)"
+                retry=true
+              elif [ "$job_conclusion" = failure ] && [ "$runner" = 0 ] && [ "$steps" = 0 ]; then
+                echo "'$name' failed without ever getting a runner."
+                retry=true
+              fi
+            done <<<"$macos_jobs"
+
+            if [ "$retry" != true ]; then
+              echo "Attempt $attempt did not fail for want of a macOS runner; leaving it alone."
+              exit 0
+            fi
+
+            echo "Re-running the failed jobs of attempt $attempt."
+            gh api -X POST "$run/rerun-failed-jobs" || echo "::warning::The re-run request failed; checking the run again."
+
+            # Wait for the new attempt to start before watching it.
+            for _ in $(seq 30); do
+              sleep 10
+              new=$(gh api "$run" --jq .run_attempt || echo "$attempt")
+              [ "$new" -gt "$attempt" ] && break
+            done
+          done
