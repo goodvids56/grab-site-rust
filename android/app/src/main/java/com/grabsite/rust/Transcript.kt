@@ -4,7 +4,7 @@ package com.grabsite.rust
  * The text on a very simple terminal: it understands \r, \b and tabs, leaves
  * out escape sequences, and forgets the oldest lines beyond [maxChars].
  */
-class Transcript(private val maxChars: Int = 100_000) {
+class Transcript(private val maxChars: Int = 60_000) {
 	private val done = StringBuilder()
 	private val line = StringBuilder()
 	private var column = 0

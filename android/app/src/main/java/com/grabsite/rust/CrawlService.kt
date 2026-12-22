@@ -65,7 +65,10 @@ class CrawlService : Service() {
 	private val handler = Handler(Looper.getMainLooper())
 	private lateinit var wakeLock: PowerManager.WakeLock
 	private var runningCrawls = 0
-	private var quitting = false
+
+	/** Whether everything is being stopped, and [quit] will not wait any longer. */
+	var quitting = false
+		private set
 	private var changePosted = false
 	private var shown: Any? = null
 

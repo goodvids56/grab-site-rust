@@ -89,9 +89,13 @@ class MainActivity : Activity() {
 		val intent = Intent(this, CrawlService::class.java)
 		startForegroundService(intent)
 		bindService(intent, connection, BIND_AUTO_CREATE)
+		gui.web.onResume()
+		dashboard.web.onResume()
 	}
 
 	override fun onStop() {
+		gui.web.onPause()
+		dashboard.web.onPause()
 		service?.let {
 			it.listener = null
 			it.onQuit = null
@@ -193,7 +197,10 @@ class MainActivity : Activity() {
 			if (selected != R.id.tab_cli) {
 				item(R.string.menu_reload) { (if (selected == R.id.tab_gui) gui else dashboard).web.reload() }
 			}
-			item(R.string.menu_quit) { service.quit() }
+			item(if (service.quitting) R.string.notification_kill else R.string.menu_quit) {
+				if (!service.quitting) toast(getString(R.string.notification_stopping))
+				service.quit()
+			}
 			show()
 		}
 	}
@@ -305,6 +312,9 @@ class MainActivity : Activity() {
 		private val previous: Button = view.findViewById(R.id.previous)
 		private val interrupt: Button = view.findViewById(R.id.interrupt)
 		private var recalled = 0
+
+		/** Whether to scroll along with the output: until the user scrolls up. */
+		private var following = true
 		private val normalInput = input.inputType
 
 		init {
@@ -320,6 +330,11 @@ class MainActivity : Activity() {
 					type(history[history.size - recalled])
 				}
 			}
+			scroll.setOnScrollChangeListener { _, _, _, _, _ -> following = !scroll.canScrollVertically(1) }
+			// More output, or the keyboard opened.
+			val follow = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> if (following) toEnd() }
+			output.addOnLayoutChangeListener(follow)
+			scroll.addOnLayoutChangeListener(follow)
 			interrupt.setOnClickListener { service?.shell?.interrupt() }
 			val snippets: LinearLayout = view.findViewById(R.id.snippets)
 			for (snippet in GrabSite.PROGRAMS + listOf("ls", "cd")) {
@@ -335,6 +350,10 @@ class MainActivity : Activity() {
 			}
 		}
 
+		private fun toEnd() {
+			scroll.post { scroll.scrollTo(0, output.height) }
+		}
+
 		private fun dp(n: Int) = (n * resources.displayMetrics.density).toInt()
 
 		private fun type(text: String) {
@@ -347,17 +366,15 @@ class MainActivity : Activity() {
 			val line = input.text.toString()
 			input.text = null
 			recalled = 0
+			following = true
+			toEnd()
 			shell.enter(line)
 		}
 
 		fun show(shell: Shell) {
-			// Follow the output, unless the user scrolled up or is selecting text.
-			val atBottom = !scroll.canScrollVertically(1)
 			val text = shell.transcript.toString().ifEmpty { getString(R.string.cli_intro) }
-			if (!output.hasSelection() && output.text.toString() != text) {
-				output.text = text
-				if (atBottom) scroll.post { scroll.scrollTo(0, output.height) }
-			}
+			// New text would undo a selection.
+			if (!output.hasSelection() && output.text.toString() != text) output.text = text
 			prompt.text = getString(R.string.cli_prompt, shell.prompt)
 			prompt.visibility = if (shell.busy) View.GONE else View.VISIBLE
 			previous.visibility = if (shell.busy) View.GONE else View.VISIBLE
