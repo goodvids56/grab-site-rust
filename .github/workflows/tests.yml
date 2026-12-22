@@ -91,6 +91,7 @@ jobs:
     runs-on: ubuntu-latest
     env:
       IMAGE: system-images;android-36;default;x86_64
+      ANDROID_AVD_HOME: ${{ github.workspace }}/avd
     steps:
       - uses: actions/checkout@main
       - uses: actions/download-artifact@main
@@ -107,6 +108,7 @@ jobs:
           sudo chmod a+rw /dev/kvm
           tools=$ANDROID_HOME/cmdline-tools/latest/bin
           (yes || true) | "$tools/sdkmanager" --install "$IMAGE" emulator platform-tools > /dev/null
+          mkdir "$ANDROID_AVD_HOME"
           echo no | "$tools/avdmanager" create avd --name test --package "$IMAGE" --device pixel_5
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           nohup "$ANDROID_HOME/emulator/emulator" -avd test -no-window -no-audio -no-boot-anim \
@@ -193,3 +195,14 @@ jobs:
           archive: false
           path: installer/Output/*.exe
           if-no-files-found: error
+
+  temporary-download-check:
+    needs: windows-installer
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@main
+        with:
+          pattern: grab-site-*
+          path: dist
+          merge-multiple: true
+      - run: find dist -type f -exec file {} +
