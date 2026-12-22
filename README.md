@@ -83,14 +83,16 @@ cp grab-site-*/grab-site grab-site-*/gs-server grab-site-*/gs-dump-urls grab-sit
 ```
 
 On Windows, run `grab-site-*-windows-setup.exe`. It installs the programs for
-your user (no administrator needed), adds them to your `PATH`, and puts a
-*grab-site* shortcut in the Start menu that opens
+your user (no administrator needed) in a folder you can choose, adds them to your
+`PATH`, and puts a *grab-site* shortcut in the Start menu that opens
 [the page for starting crawls](#starting-crawls-from-a-web-page---gui) and keeps
 crawls in `%USERPROFILE%\grab-site`. The installer is not signed, so Windows
 SmartScreen may warn about it: choose *More info*, then *Run anyway*. Without the
 installer, extract the `.zip` (in PowerShell: `Expand-Archive grab-site-*.zip`)
 and add the folder holding `grab-site.exe`, `gs-server.exe`,
 `gs-dump-urls.exe` and `gs-ia-upload.exe` to your `PATH`, or run them from that folder.
+
+![the Windows installer: choosing the folder, and updating](https://raw.githubusercontent.com/goodvids56/grab-site-rust/master/images/windows-installer.png)
 
 
 Build from source (Linux, macOS, Windows)
@@ -152,7 +154,7 @@ it.  The app has three tabs:
 	button stops a crawl after its current downloads.  It is not a full terminal:
 	programs that draw on the whole screen don't work in it.
 
-<img src="https://raw.githubusercontent.com/goodvids56/grab-site-rust/master/images/android-crawls.png" width="270" alt="the Crawls tab"> <img src="https://raw.githubusercontent.com/goodvids56/grab-site-rust/master/images/android-dashboard.png" width="270" alt="the Dashboard tab"> <img src="https://raw.githubusercontent.com/goodvids56/grab-site-rust/master/images/android-cli.png" width="270" alt="the CLI tab">
+<img src="https://raw.githubusercontent.com/goodvids56/grab-site-rust/master/images/android-crawls.png" width="200" alt="the Crawls tab"> <img src="https://raw.githubusercontent.com/goodvids56/grab-site-rust/master/images/android-crawl.png" width="200" alt="a finished crawl in the Crawls tab"> <img src="https://raw.githubusercontent.com/goodvids56/grab-site-rust/master/images/android-dashboard.png" width="200" alt="the Dashboard tab"> <img src="https://raw.githubusercontent.com/goodvids56/grab-site-rust/master/images/android-cli.png" width="200" alt="the CLI tab">
 
 Crawls go on while the app is in the background or the screen is off; a
 notification shows how many are running and has a Stop button.  If Android
@@ -164,6 +166,8 @@ Crawls are kept in the app's own storage, which is **deleted when you uninstall
 the app**.  *Crawl files* in the **More** menu opens them in Android's Files
 app, where you can copy WARCs elsewhere, edit a crawl's control files, or delete
 crawls.
+
+<img src="https://raw.githubusercontent.com/goodvids56/grab-site-rust/master/images/android-files.png" width="200" alt="the crawl directories in the Files app"> <img src="https://raw.githubusercontent.com/goodvids56/grab-site-rust/master/images/android-termux.png" width="200" alt="the command for Termux">
 
 ### Termux
 
