@@ -1230,7 +1230,9 @@ mod tests {
         // md5("hello") = 5d41402abc4b2a76b9719d911017c592
         assert_eq!(md5_base64(&a).unwrap(), "XUFAKrxLKna5cZ2REBfFkg==");
 
-        let app = axum::Router::new().fallback(|| async {
+        // Take the request's body: closing a connection with unread data
+        // resets it, and Windows then drops the answer it already received.
+        let app = axum::Router::new().fallback(|_body: axum::body::Bytes| async {
             (
                 axum::http::StatusCode::FORBIDDEN,
                 "<Error><Code>AccessDenied</Code><Message>Access Denied</Message></Error>",
@@ -1243,7 +1245,10 @@ mod tests {
         opts.endpoint = format!("http://{addr}/");
         opts.retry_wait = Duration::from_secs(3600);
         let up = Uploader::new(Credentials::new("AK", "SK").unwrap(), opts).unwrap();
-        let err = up.upload(&a, false).await.unwrap_err();
+        let err = tokio::time::timeout(Duration::from_secs(60), up.upload(&a, false))
+            .await
+            .expect("a permanent error is not tried again")
+            .unwrap_err();
         assert!(err.contains("AccessDenied: Access Denied"), "{err}");
         assert!(a.exists(), "kept after a failed upload");
     }
