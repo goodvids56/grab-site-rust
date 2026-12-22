@@ -785,6 +785,7 @@ cd android
 
 The APK is `app/build/outputs/apk/debug/app-debug.apk`.  Add
 `-PgrabSite.abis=arm64-v8a` to build for phones only.
+`android/test-on-device.sh` tests it on a phone or an emulator.
 
 `dupespotter URL1 URL2` (built with the other programs, and not installed by
 default) shows how two pages differ after duplicate-page processing, which helps

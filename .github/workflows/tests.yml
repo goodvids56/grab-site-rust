@@ -81,6 +81,44 @@ jobs:
           path: android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
+  android-emulator:
+    name: Android app on an emulator
+    needs: android
+    runs-on: ubuntu-latest
+    env:
+      IMAGE: system-images;android-36;default;x86_64
+    steps:
+      - uses: actions/checkout@main
+      - uses: actions/download-artifact@main
+        with:
+          name: grab-site-android-x86_64-debug
+          path: apk
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Build a site to crawl
+        run: cargo build --locked --example bench_site
+      - name: Start an emulator
+        run: |
+          # Let this user use hardware acceleration.
+          sudo chmod a+rw /dev/kvm
+          tools=$ANDROID_HOME/cmdline-tools/latest/bin
+          (yes || true) | "$tools/sdkmanager" --install "$IMAGE" emulator platform-tools > /dev/null
+          echo no | "$tools/avdmanager" create avd --name test --package "$IMAGE" --device pixel_5
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          nohup "$ANDROID_HOME/emulator/emulator" -avd test -no-window -no-audio -no-boot-anim \
+            -no-snapshot -gpu swiftshader_indirect > emulator.log 2>&1 &
+          timeout 300 "$ANDROID_HOME/platform-tools/adb" wait-for-device shell \
+            'until [ "$(getprop sys.boot_completed)" = 1 ]; do sleep 1; done' || { cat emulator.log; exit 1; }
+      - name: Test the app
+        run: |
+          target/debug/examples/bench_site 8000 20 &
+          android/test-on-device.sh apk/app-debug.apk http://10.0.2.2:8000/ screenshots
+      - uses: actions/upload-artifact@main
+        if: always()
+        with:
+          name: android-screenshots
+          path: screenshots
+
   windows-installer:
     name: Windows installer
     runs-on: windows-latest

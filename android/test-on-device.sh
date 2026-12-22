@@ -1,0 +1,132 @@
+#!/usr/bin/env bash
+# End-to-end test of the app on the device or emulator that adb is connected
+# to: crawl URL from the CLI and from the Crawls page, look for the crawls on
+# the dashboard, and quit. Screenshots of each step go to OUT_DIR.
+#
+# The site at URL should be small. On an emulator, 10.0.2.2 is the computer it
+# runs on:
+#
+#     cargo run --example bench_site 8000 20
+#     android/test-on-device.sh app-debug.apk http://10.0.2.2:8000/ screenshots
+#
+# The app must be a debug build, and is uninstalled first, with its crawls.
+
+set -euo pipefail
+
+if [ $# -ne 3 ]; then
+	echo "usage: $0 DEBUG_APK URL OUT_DIR" >&2
+	exit 2
+fi
+apk=$1
+url=$2
+out=$3
+app=com.grabsite.rust
+# Emulators without hardware acceleration need more.
+timeout=${TIMEOUT:-60}
+mkdir -p "$out"
+
+shot() {
+	adb exec-out screencap -p > "$out/$1.png"
+}
+
+fail() {
+	echo "FAILED: $*" >&2
+	shot failure || true
+	cp "$out/screen.xml" "$out/failure.xml" || true
+	adb logcat -d > "$out/logcat.txt" || true
+	exit 1
+}
+
+# Print the center of the first thing on the screen whose text, description or
+# resource id matches a regular expression.
+find_on_screen() {
+	adb shell uiautomator dump /data/local/tmp/screen.xml > /dev/null 2>&1 || return 1
+	adb exec-out cat /data/local/tmp/screen.xml > "$out/screen.xml"
+	python3 - "$out/screen.xml" "$1" <<-'PY'
+		import re, sys
+		import xml.etree.ElementTree as ET
+		for node in ET.parse(sys.argv[1]).iter("node"):
+		    if any(re.search(sys.argv[2], node.get(a, "")) for a in ("text", "content-desc", "resource-id")):
+		        x1, y1, x2, y2 = map(int, re.findall(r"\d+", node.get("bounds")))
+		        if x2 > x1 and y2 > y1:
+		            print((x1 + x2) // 2, (y1 + y2) // 2)
+		            sys.exit()
+		sys.exit(1)
+	PY
+}
+
+wait_for() {
+	local end=$((SECONDS + timeout))
+	until position=$(find_on_screen "$1"); do
+		[ $SECONDS -lt $end ] || fail "no \"$1\" on the screen"
+		sleep 1
+	done
+	echo "found \"$1\""
+}
+
+tap() {
+	wait_for "$1"
+	# shellcheck disable=SC2086 # Two numbers.
+	adb shell input tap $position
+}
+
+type_text() {
+	adb shell input text "'${1// /%s}'"
+}
+
+in_app() {
+	adb shell run-as "$app" "$@"
+}
+
+adb uninstall "$app" > /dev/null 2>&1 || true
+adb logcat -c || true
+adb install -g "$apk"
+adb shell am start -W -n "$app/.MainActivity"
+
+wait_for '^New crawl$'
+shot crawls-new
+
+echo "--- CLI"
+tap ':id/tab_cli$'
+tap ':id/input$'
+type_text "grab-site --1 $url"
+tap ':id/run$'
+wait_for 'with exit code 0'
+adb shell input keyevent KEYCODE_BACK # Hide the keyboard.
+wait_for ':id/tab_cli$'
+shot cli
+in_app find files/crawls -name '*.warc.gz' -size +0 | grep . || fail "the CLI crawl wrote no WARC"
+
+echo "--- Crawls page"
+tap ':id/tab_gui$'
+tap '^https://example.com/$'
+type_text "$url"
+adb shell input keyevent KEYCODE_BACK
+adb shell input swipe 300 900 300 200 200 # The preview and the button are below.
+tap '^Start crawl$'
+wait_for 'crawl finished|crawl running'
+shot crawls-running
+adb shell cmd statusbar expand-notifications
+sleep 2
+shot notification
+adb shell cmd statusbar collapse
+
+echo "--- Dashboard"
+tap ':id/tab_dashboard$'
+wait_for 'Finished grab'
+shot dashboard
+
+echo "--- Quit"
+tap ':id/tab_more$'
+wait_for 'Use in Termux'
+shot more
+tap 'Stop everything and quit'
+end=$((SECONDS + timeout))
+while adb shell ps -A -o NAME | grep -E 'grab-site|gs-server'; do
+	[ $SECONDS -lt $end ] || fail "programs are still running after quitting"
+	sleep 1
+done
+if adb logcat -d -b crash | grep -A5 "$app"; then
+	fail "the app crashed"
+fi
+echo "OK"
