@@ -155,6 +155,11 @@ jobs:
       - name: Install Rust
         run: rustup toolchain install stable --profile minimal --target aarch64-linux-android --target x86_64-linux-android && rustup default stable
 
+      - name: Install the Android NDK
+        run: |
+          version=$(sed -n 's/.*ndkVersion = "\(.*\)"/\1/p' android/app/build.gradle.kts)
+          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$version" > /dev/null
+
       - name: Get the signing key
         # An update only installs over an app signed with the same key. Without
         # the secrets the APK is signed with a debug key made for this run.

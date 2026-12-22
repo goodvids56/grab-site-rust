@@ -69,6 +69,10 @@ jobs:
       - uses: actions/checkout@main
       - name: Install Rust
         run: rustup toolchain install stable --profile minimal --target x86_64-linux-android && rustup default stable
+      - name: Install the Android NDK
+        run: |
+          version=$(sed -n 's/.*ndkVersion = "\(.*\)"/\1/p' android/app/build.gradle.kts)
+          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$version" > /dev/null
       - name: Build, lint and unit tests
         # One ABI is enough to see that everything builds.
         run: ./gradlew --no-daemon -PgrabSite.abis=x86_64 assembleDebug lintDebug testDebugUnitTest

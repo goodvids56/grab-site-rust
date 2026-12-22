@@ -774,8 +774,9 @@ the WARC), `src/links.rs` (link extraction), `src/warc.rs` and `src/db.rs`. The
 dashboard's browser code is in `assets/dashboard/`.
 
 The Android app is in `android/`.  To build it, install the Android SDK (set
-`ANDROID_HOME`), JDK 17 or later, and the Rust targets, then run Gradle, which
-also builds the programs with `android/build-native.sh`:
+`ANDROID_HOME`) with the NDK version named in `android/app/build.gradle.kts`, JDK
+17 or later, and the Rust targets, then run Gradle, which also builds the
+programs with `android/build-native.sh`:
 
 ```
 rustup target add aarch64-linux-android x86_64-linux-android
