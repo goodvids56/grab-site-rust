@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The :// of assets/favicon.ico. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+	android:width="24dp"
+	android:height="24dp"
+	android:viewportWidth="48"
+	android:viewportHeight="48">
+	<path android:fillColor="#fff" android:pathData="M6,18h6v6h-6zM6,36h6v6h-6zM27,10h5l-11,32h-5zM38,10h5l-11,32h-5z" />
+</vector>

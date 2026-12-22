@@ -597,7 +597,7 @@ dependencies = [
 
 [[package]]
 name = "grab-site"
-version = "4.0.5"
+version = "4.1.0"
 dependencies = [
  "anyhow",
  "axum",

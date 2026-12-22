@@ -306,8 +306,18 @@ fn random_hex() -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// Where gs-server is: next to grab-site, named the way grab-site is. Android
+/// only runs programs that an app packages as native libraries, so there
+/// grab-site is libgrab-site.so and gs-server is libgs-server.so.
 fn gs_server_path(exe: &Path) -> PathBuf {
-    exe.with_file_name(format!("gs-server{}", std::env::consts::EXE_SUFFIX))
+    let packaged = exe
+        .file_name()
+        .is_some_and(|name| name == "libgrab-site.so");
+    exe.with_file_name(if packaged {
+        "libgs-server.so".to_string()
+    } else {
+        format!("gs-server{}", std::env::consts::EXE_SUFFIX)
+    })
 }
 
 /// The dashboard's address, from GRAB_SITE_HOST and GRAB_SITE_PORT, as crawls find it.
@@ -1178,6 +1188,20 @@ mod tests {
             "2026-12-10",
             || "0123456789abcdef0123456789abcdef".into(),
         )
+    }
+
+    #[test]
+    fn gs_server_is_next_to_grab_site() {
+        let name = format!("gs-server{}", std::env::consts::EXE_SUFFIX);
+        assert_eq!(
+            gs_server_path(&Path::new("bin").join("grab-site")),
+            Path::new("bin").join(name)
+        );
+        // As packaged in the Android app.
+        assert_eq!(
+            gs_server_path(&Path::new("lib").join("libgrab-site.so")),
+            Path::new("lib").join("libgs-server.so")
+        );
     }
 
     #[test]

@@ -61,3 +61,93 @@ jobs:
       - name: Unit and end-to-end tests
         # The end-to-end tests run the real binaries against a local web site and gs-server.
         run: cargo test --locked
+
+  android:
+    name: Android app
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@main
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal --target x86_64-linux-android && rustup default stable
+      - name: Build, lint and unit tests
+        # One ABI is enough to see that everything builds.
+        run: ./gradlew --no-daemon -PgrabSite.abis=x86_64 assembleDebug lintDebug testDebugUnitTest
+        working-directory: android
+        env:
+          JAVA_HOME: ${{ env.JAVA_HOME_21_X64 }}
+      - uses: actions/upload-artifact@main
+        with:
+          name: grab-site-android-x86_64-debug
+          path: android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+  windows-installer:
+    name: Windows installer
+    runs-on: windows-latest
+    env:
+      # For a pull request, github.sha is a merge commit that is in no branch.
+      COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@main
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Build
+        run: cargo build --release --locked
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --yes --no-progress }
+          "ISCC=$iscc" >> $env:GITHUB_ENV
+      - name: Make the installer
+        # It shows the commit and the number of this run as its version.
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"$').Matches[0].Groups[1].Value
+          $commit = $env:COMMIT.Substring(0, 7)
+          & $env:ISCC "/DVersion=$version" "/DShownVersion=$commit #$env:GITHUB_RUN_NUMBER" `
+            "/Fgrab-site-$commit-$env:GITHUB_RUN_NUMBER-windows-setup" installer\grab-site.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Install, update and uninstall it
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & $env:ISCC /Q /DVersion=0.0.1 "/O$env:RUNNER_TEMP" /Fold installer\grab-site.iss
+          if ($LASTEXITCODE) { throw 'cannot make the old installer' }
+          $new = Get-Item installer\Output\*.exe
+          $app = "$env:LOCALAPPDATA\Programs\grab-site"
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{6B1E3C0A-5C0E-4B7C-9C59-0E9D0B7A7F41}_is1'
+          function Get-UserPath { [Environment]::GetEnvironmentVariable('Path', 'User') -split ';' | Where-Object { $_ } }
+          function Invoke-Setup($exe) {
+            $p = Start-Process $exe '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -PassThru
+            if (-not $p.WaitForExit(120000)) { throw "$exe hangs" }
+            if ($p.ExitCode) { throw "$exe failed with exit code $($p.ExitCode)" }
+          }
+          $before = @(Get-UserPath)
+
+          Invoke-Setup "$env:RUNNER_TEMP\old.exe"
+          if ((Get-ItemProperty $key).DisplayVersion -ne '0.0.1') { throw 'the old version is not installed' }
+          # The update has to replace programs that are running.
+          $server = Start-Process "$app\gs-server.exe" -PassThru
+          Start-Sleep 2
+          if ($server.HasExited) { throw 'gs-server does not run' }
+
+          Invoke-Setup $new.FullName
+          $shown = (Get-ItemProperty $key).DisplayVersion
+          if ($shown -ne "$($env:COMMIT.Substring(0, 7)) #$env:GITHUB_RUN_NUMBER") { throw "the version shown is $shown" }
+          if (-not $server.HasExited) { throw 'gs-server was not closed' }
+          foreach ($bin in 'grab-site', 'gs-server', 'gs-dump-urls', 'gs-ia-upload') {
+            & "$app\$bin.exe" --version
+            if ($LASTEXITCODE) { throw "$bin does not run" }
+          }
+          if (@(Get-UserPath | Where-Object { $_ -eq $app }).Count -ne 1) { throw "PATH is $(Get-UserPath)" }
+
+          Invoke-Setup "$app\unins000.exe"
+          if (Test-Path "$app\grab-site.exe") { throw 'grab-site.exe is still there' }
+          if ("$before" -ne "$(Get-UserPath)") { throw "PATH was not restored: $(Get-UserPath)" }
+      - uses: actions/upload-artifact@main
+        with:
+          # Downloaded as the .exe itself, not in a .zip; its name is the file's.
+          archive: false
+          path: installer/Output/*.exe
+          if-no-files-found: error

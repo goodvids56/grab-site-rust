@@ -111,12 +111,16 @@ form.addEventListener("submit", async (event) => {
 	const button = form.querySelector("button[type=submit]");
 	button.disabled = true;
 	try {
-		await api("POST", "/api/start", { options, urls, extra: values.extra });
+		const { n } = await api("POST", "/api/start", { options, urls, extra: values.extra });
 		showError($("start-error"), "");
 		form.elements.urls.value = "";
 		form.elements.inputFile.value = "";
 		updatePreview();
 		await poll();
+		// On a phone, the crawls are far below the form.
+		if (matchMedia("(width < 700px)").matches) {
+			cards.get(n)?.el.scrollIntoView();
+		}
 	} catch (e) {
 		showError($("start-error"), e.message);
 	} finally {

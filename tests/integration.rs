@@ -942,6 +942,35 @@ fn gs_ia_upload_login_then_upload() {
     assert!(a.exists(), "kept without --ia-delete-after-upload");
 }
 
+/// Without a terminal, as in the Android app's command line, the password is
+/// read from stdin.
+#[cfg(target_os = "linux")]
+#[test]
+fn gs_ia_upload_login_without_a_terminal() {
+    use std::io::Write;
+    let (ia, _) = start_fake_ia();
+    let home = tempfile::tempdir().unwrap();
+    let mut child = ia_command("setsid", home.path(), &ia)
+        .args(["--wait", GS_IA_UPLOAD, "login"])
+        .stdin(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"me@example.com\nhunter2\n")
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stderr}");
+    assert!(stderr.contains("archive.org password: "), "{stderr}");
+    let config = home.path().join(".config/internetarchive/ia.ini");
+    let text = std::fs::read_to_string(&config).unwrap();
+    assert!(text.contains("access = LOGINAK"), "{text}");
+}
+
 #[test]
 fn resume_uploads_segments_of_the_interrupted_run() {
     let (site, hits) = start_site(30);
