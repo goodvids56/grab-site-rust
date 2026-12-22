@@ -13,7 +13,7 @@ import java.io.File
  * give the programs their own names.
  */
 class GrabSite(context: Context) {
-	val home: File = context.filesDir
+	val home = homeDir(context)
 	val crawls = crawlsDir(context)
 	private val bin = File(home, "bin")
 	private val temp = context.cacheDir
@@ -62,7 +62,10 @@ class GrabSite(context: Context) {
 	companion object {
 		val PROGRAMS = listOf("grab-site", "gs-server", "gs-dump-urls", "gs-ia-upload")
 
-		fun crawlsDir(context: Context) = File(context.filesDir, "crawls")
+		/** Canonical, because the shell's pwd is: /data/user/0 is a link to /data/data. */
+		private fun homeDir(context: Context): File = context.filesDir.canonicalFile
+
+		fun crawlsDir(context: Context) = File(homeDir(context), "crawls")
 
 		fun termuxCommand(libDir: String) =
 			"for p in ${PROGRAMS.joinToString(" ")}; do " +

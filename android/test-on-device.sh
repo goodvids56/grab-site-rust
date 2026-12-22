@@ -131,16 +131,64 @@ tap ':id/tab_dashboard$'
 wait_for 'Finished grab'
 shot dashboard
 
-echo "--- Quit"
+echo "--- Files app"
 tap ':id/tab_more$'
 wait_for 'Use in Termux'
 shot more
+tap '^Crawl files$'
+wait_for '-20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]-'
+shot files
+adb shell am start -W -n "$app/.MainActivity"
+
+echo "--- Termux command"
+tap ':id/tab_more$'
+tap 'Use in Termux'
+wait_for 'install -m 755'
+shot termux
+command=$(python3 - "$out/screen.xml" <<-'PY'
+	import re, sys
+	import xml.etree.ElementTree as ET
+	texts = " ".join(n.get("text", "") for n in ET.parse(sys.argv[1]).iter("node"))
+	print(re.search(r"for p in .*?; done", texts)[0])
+PY
+)
+# Termux is another app, and so is the shell.
+prefix=/data/local/tmp/prefix
+adb shell "rm -rf $prefix; mkdir -p $prefix/bin; export PREFIX=$prefix; $command"
+for program in grab-site gs-server gs-dump-urls gs-ia-upload; do
+	adb shell "$prefix/bin/$program" --version || fail "$program does not run outside the app"
+done
+adb shell input keyevent KEYCODE_BACK
+
+echo "--- Dark theme"
+tap ':id/tab_cli$'
+adb shell cmd uimode night yes
+wait_for 'with exit code 0'
+shot dark
+adb shell cmd uimode night no
+wait_for 'with exit code 0'
+
+echo "--- Quit during a crawl"
+finished() {
+	# The meta WARC is written when a crawl ends properly.
+	in_app find files/crawls -name '*-meta.warc.gz' | wc -l
+}
+before=$(finished)
+tap ':id/input$'
+type_text "grab-site --delay=1500 --concurrency=1 $url"
+tap ':id/run$'
+wait_for ':id/interrupt$'
+sleep 5
+[ "$(finished)" = "$before" ] || fail "the crawl is already over"
+adb shell input keyevent KEYCODE_BACK
+tap ':id/tab_more$'
 tap 'Stop everything and quit'
 end=$((SECONDS + timeout))
 while adb shell ps -A -o NAME | grep -E 'grab-site|gs-server'; do
 	[ $SECONDS -lt $end ] || fail "programs are still running after quitting"
 	sleep 1
 done
+[ "$(finished)" = $((before + 1)) ] || fail "the crawl did not finish properly"
 if adb logcat -d -b crash | grep -A5 "$app"; then
 	fail "the app crashed"
 fi

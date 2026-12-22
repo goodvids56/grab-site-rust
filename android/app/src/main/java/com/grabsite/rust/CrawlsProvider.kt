@@ -19,7 +19,7 @@ import java.io.FileNotFoundException
  * A document's id is its path under the crawls directory, starting with "/".
  */
 class CrawlsProvider : DocumentsProvider() {
-	private val base get() = GrabSite.crawlsDir(context!!).canonicalFile
+	private val base get() = GrabSite.crawlsDir(context!!)
 
 	override fun onCreate() = true
 
