@@ -32,7 +32,8 @@ shot() {
 fail() {
 	echo "FAILED: $*" >&2
 	shot failure || true
-	cp "$out/screen.xml" "$out/failure.xml" || true
+	echo "On the screen:" >&2
+	grep -oE '(text|resource-id)="[^"]+"' "$out/screen.xml" >&2 || true
 	adb logcat -d > "$out/logcat.txt" || true
 	exit 1
 }
@@ -70,6 +71,20 @@ tap() {
 	adb shell input tap $position
 }
 
+# Like tap, for something further down the page.
+scroll_and_tap() {
+	for _ in 1 2 3 4 5 6 7 8; do
+		if position=$(find_on_screen "$1"); then
+			# shellcheck disable=SC2086
+			adb shell input tap $position
+			return
+		fi
+		adb shell input swipe 400 1100 400 500 500
+		sleep 1
+	done
+	fail "no \"$1\" on the page"
+}
+
 type_text() {
 	adb shell input text "'${1// /%s}'"
 }
@@ -99,11 +114,11 @@ in_app find files/crawls -name '*.warc.gz' -size +0 | grep . || fail "the CLI cr
 
 echo "--- Crawls page"
 tap ':id/tab_gui$'
-tap '^https://example.com/$'
+tap '^Start URLs'
+sleep 1
 type_text "$url"
 adb shell input keyevent KEYCODE_BACK
-adb shell input swipe 300 900 300 200 200 # The preview and the button are below.
-tap '^Start crawl$'
+scroll_and_tap '^Start crawl$'
 wait_for 'crawl finished|crawl running'
 shot crawls-running
 adb shell cmd statusbar expand-notifications

@@ -124,6 +124,9 @@ jobs:
         with:
           name: android-screenshots
           path: screenshots
+      - name: Temporarily print the screenshots
+        if: always()
+        run: for f in screenshots/*.png; do echo "@@ $f"; base64 -w 0 "$f"; echo; done
 
   windows-installer:
     name: Windows installer
@@ -195,14 +198,3 @@ jobs:
           archive: false
           path: installer/Output/*.exe
           if-no-files-found: error
-
-  temporary-download-check:
-    needs: windows-installer
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/download-artifact@main
-        with:
-          pattern: grab-site-*
-          path: dist
-          merge-multiple: true
-      - run: find dist -type f -exec file {} +
