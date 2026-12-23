@@ -96,6 +96,13 @@ export function splitIgsetUrls(text) {
 		.filter(Boolean);
 }
 
+/** The patterns in the box of the crawl's own ignores, one per line. */
+export function splitIgnores(text) {
+	return String(text ?? "")
+		.split(/\r?\n/)
+		.filter((line) => line.trim() && !line.trim().startsWith("#"));
+}
+
 /**
  * The options and start URLs for a form's values. Every option is written
  * as --name=value, so a value that starts with "-" is never taken for an option.
@@ -111,6 +118,9 @@ export function buildArgs(form) {
 	const igsets = [...(form.igsets ?? []).filter(Boolean), ...splitIgsetUrls(form.igsetUrls)];
 	if (igsets.length) {
 		options.push(`--igsets=${igsets.join(",")}`);
+	}
+	for (const pattern of splitIgnores(form.ignores)) {
+		options.push(`--ignore=${pattern}`);
 	}
 	for (const [key, flag] of FLAGS) {
 		if (form[key]) {

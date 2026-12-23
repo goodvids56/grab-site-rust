@@ -54,11 +54,18 @@ fn write_igsets(dir: &Path, igsets: &str, no_global: bool) -> std::io::Result<()
     )
 }
 
-fn write_ignores(dir: &Path, import_ignores: Option<&str>) -> std::io::Result<()> {
-    let text = match import_ignores {
+fn write_ignores(dir: &Path, args: &Args) -> std::io::Result<()> {
+    let mut text = match &args.import_ignores {
         Some(path) => std::fs::read_to_string(path)?,
         None => String::new(),
     };
+    for pattern in &args.ignore {
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        text.push_str(pattern);
+        text.push('\n');
+    }
     write_text(dir, "ignores", &text)
 }
 
@@ -155,7 +162,7 @@ pub fn apply_resume_overrides(dir: &Path, explicit: &Explicit, args: &Args) -> s
         set_marker(dir, "igoff", !args.igon())?;
     }
     if explicit.import_ignores {
-        write_ignores(dir, args.import_ignores.as_deref())?;
+        write_ignores(dir, args)?;
     }
     Ok(())
 }
@@ -601,7 +608,7 @@ async fn run(mut args: Args, explicit: Explicit) -> Result<i32, Fatal> {
         if !args.igon() {
             set_marker(dir, "igoff", true)?;
         }
-        write_ignores(dir, args.import_ignores.as_deref())?;
+        write_ignores(dir, &args)?;
         write_text(dir, "delay", &args.delay)?;
         write_text(dir, "scrape", "")?;
         write_text(dir, "warc_name", &warc_name_)?;

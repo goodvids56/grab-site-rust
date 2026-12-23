@@ -44,10 +44,13 @@ pub const LOG_LINES: usize = 2000;
 const MAX_LINE_CHARS: usize = 8192;
 
 /// Options that name what a crawl crawls and where. Resuming a crawl takes
-/// them from its directory, so they are left out of its command line.
+/// them from its directory, so they are left out of its command line. So are
+/// the first ignores: repeating them would undo changes made on the page.
 const NOT_FOR_RESUME: &[&str] = &[
     "start_url",
     "input_file",
+    "import_ignores",
+    "ignore",
     "id",
     "dir",
     "resume",
@@ -153,8 +156,8 @@ pub fn prepare(
 }
 
 /// The command line that resumes a crawl started with `argv` in `dir`: the
-/// same options, without the start URLs, --input-file, --id and --dir, which
-/// --resume reads from the directory.
+/// same options, without the start URLs, --input-file, --import-ignores,
+/// --ignore, --id and --dir, which --resume reads from the directory.
 pub fn resume_argv(argv: &[String], dir: &Path) -> Vec<String> {
     let cmd = Args::command();
     let mut out = Vec::new();
@@ -1280,6 +1283,10 @@ mod tests {
             "--id=abc",
             "-i",
             "list.txt",
+            "--import-ignores=mine.txt",
+            "--ignore=/a/",
+            "--ignore",
+            "-b",
             "--max-content-length",
             "-1",
             "--dir",

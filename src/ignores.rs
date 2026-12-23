@@ -195,6 +195,24 @@ pub fn patterns_for_ignore_set(name: &str) -> Result<Vec<String>, String> {
     Ok(pattern_lines(body).map(String::from).collect())
 }
 
+/// Check one pattern for DIR/ignores, from --ignore.
+pub fn check_pattern(pattern: &str) -> Result<String, String> {
+    if pattern.contains(['\n', '\r']) {
+        return Err("give each pattern its own --ignore".into());
+    }
+    if !include_ignore_line(pattern) {
+        return Err("it is blank or a comment; write a leading # as \\#".into());
+    }
+    let host = "example.com".to_string();
+    match CombinedRegexp::new(&expand_pattern(pattern, [&host]))
+        .rejected
+        .pop()
+    {
+        Some((_, error)) => Err(error),
+        None => Ok(pattern.to_string()),
+    }
+}
+
 /// The lines of an ignore file. A line ends at "\n" or "\r\n", so files
 /// saved with Windows line endings work; other whitespace is kept, because
 /// it can be part of a pattern.
@@ -325,6 +343,22 @@ mod tests {
     fn pattern_lines_accept_windows_line_endings() {
         let lines: Vec<&str> = pattern_lines("a\r\nb \n\r\nc").collect();
         assert_eq!(lines, vec!["a", "b ", "", "c"]);
+    }
+
+    #[test]
+    fn patterns_are_checked() {
+        for good in [
+            "/a/",
+            "x(?!y)",
+            "^http://{any_start_netloc}/b",
+            " c",
+            r"\#d",
+        ] {
+            assert_eq!(check_pattern(good).unwrap(), good);
+        }
+        for bad in ["", "  ", "# a", "a\nb", "(", "*"] {
+            assert!(check_pattern(bad).is_err(), "{bad:?}");
+        }
     }
 
     #[test]

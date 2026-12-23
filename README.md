@@ -313,8 +313,11 @@ that start with `#` are skipped.  Link to the raw text, not to a web page that
 shows it (on GitHub, use the "Raw" link).  Write a comma inside a URL as `%2C`.
 
 The file is downloaded once, before the crawl begins, and kept in
-`DIR/igsets_from_urls/`, which `--resume` uses.  For a local file, use
-`--import-ignores`.
+`DIR/igsets_from_urls/`, which `--resume` uses.
+
+To give a crawl its own ignores from the start, use `--ignore=REGEX` (more than
+once for more patterns), or `--import-ignores=FILE` for a local file.  With
+`--no-global-igset`, only the ignores you chose are used.
 
 ### Warnings
 

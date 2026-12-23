@@ -43,6 +43,21 @@ describe("buildArgs", () => {
   });
 });
 
+describe("own ignores", () => {
+  test("each line is an --ignore; blank lines and comments are left out", () => {
+    const { options, urls } = buildArgs({
+      noGlobalIgset: true,
+      ignores: "/calendar/\r\n\n  # note\n\\?sort=a,b\n",
+      urls: "https://e.com/",
+    });
+    assert.deepEqual(options, ["--ignore=/calendar/", "--ignore=\\?sort=a,b", "--no-global-igset"]);
+    assert.equal(
+      commandLine(options, urls),
+      "grab-site --ignore=/calendar/ '--ignore=\\?sort=a,b' --no-global-igset https://e.com/",
+    );
+  });
+});
+
 describe("ignore sets from URLs", () => {
   test("are added to the checked ones, however they are separated", () => {
     const { options } = buildArgs({

@@ -517,7 +517,7 @@ fn saved_igset(dir: &Path) -> PathBuf {
 }
 
 #[test]
-fn igsets_from_urls() {
+fn ignores_from_options_and_urls() {
     let (lists, list_hits) = start_site(0);
     let (site, hits) = start_site(30);
     let work = tempfile::tempdir().unwrap();
@@ -535,6 +535,24 @@ fn igsets_from_urls() {
         assert!(out.stderr.contains(error), "{}", out.stderr);
         assert!(!dir.exists());
     }
+
+    // Own ignores follow the imported ones.
+    std::fs::write(work.path().join("mine"), "/a/").unwrap();
+    let page = format!("{site}page2.html");
+    let own = ["--import-ignores=mine", "--ignore=/b/", "--ignore", "-c"];
+    let own = [&own[..], &["--no-global-igset", "--1", "--dir=own", &page]].concat();
+    let out = run(GRAB_SITE, &own, work.path(), port);
+    assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
+    assert!(
+        out.stdout.contains("Using these 3 ignores:"),
+        "{}",
+        out.stdout
+    );
+    assert_eq!(
+        std::fs::read_to_string(work.path().join("own/ignores")).unwrap(),
+        "/a/\n/b/\n-c\n"
+    );
+    hits.lock().unwrap().clear();
 
     // Used together with a shipped one; the start URL is never ignored.
     let start = format!("{site}many/0");
@@ -616,6 +634,7 @@ fn bad_options_fail_before_creating_dir() {
     let cases: &[&[&str]] = &[
         &["--igsets", "nonexistent", "--dir", "d", "http://e.com/"],
         &["--igsets", "../global", "--dir", "d", "http://e.com/"],
+        &["--import-ignores", "none", "--dir", "d", "http://e.com/"],
         &["--dir", "d", "example.com"],
         &[
             "--dir",
@@ -646,6 +665,9 @@ fn bad_options_fail_before_creating_dir() {
         work.path(),
         port,
     );
+    assert_eq!(out.code, 2, "usage error");
+    let bad_ignore = ["--ignore=(", "--dir=d", "http://e.com/"];
+    let out = run(GRAB_SITE, &bad_ignore, work.path(), port);
     assert_eq!(out.code, 2, "usage error");
     let bad_port = Command::new(GRAB_SITE)
         .args(["--dir", "d", "http://e.com/"])
@@ -1411,7 +1433,14 @@ fn gui_starts_stops_and_resumes_crawls() {
         "POST",
         "/api/start",
         Some(serde_json::json!({
-            "options": ["--concurrency=1", "--delay=50", "--no-sitemaps", "--dir=many"],
+            "options": [
+                "--concurrency=1",
+                "--delay=50",
+                "--no-sitemaps",
+                "--dir=many",
+                "--ignore=/first/",
+                "--ignore=/second/",
+            ],
             "urls": [format!("{site}many/0")],
         })),
     )["n"]
@@ -1430,6 +1459,13 @@ fn gui_starts_stops_and_resumes_crawls() {
     assert_eq!(job["state"], "finished", "{}", gui.log_text(n));
     let dir = work.path().join("many");
     assert!(dump(&dir.join("wpull.db"), "done").len() < 31);
+    let ignores = || std::fs::read_to_string(dir.join("ignores")).unwrap();
+    assert_eq!(ignores(), "/first/\n/second/\n");
+    gui.api(
+        "POST",
+        &format!("/api/jobs/{n}/controls"),
+        Some(serde_json::json!({"ignores": "/changed/"})),
+    );
 
     let resumed = gui.api("POST", &format!("/api/jobs/{n}/resume"), None)["n"]
         .as_u64()
@@ -1439,6 +1475,7 @@ fn gui_starts_stops_and_resumes_crawls() {
     assert!(job["command"].as_str().unwrap().contains("--resume"));
     assert!(gui.log_text(resumed).contains("Resuming crawl"));
     assert_eq!(dump(&dir.join("wpull.db"), "done").len(), 31);
+    assert_eq!(ignores(), "/changed/\n", "resuming keeps the changes");
 }
 
 /// The names of the files PUT to the fake archive.org.
