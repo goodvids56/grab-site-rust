@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+	android:layout_width="match_parent"
+	android:layout_height="match_parent"
+	android:orientation="vertical">
+
+	<ScrollView
+		android:id="@+id/scroll"
+		android:layout_width="match_parent"
+		android:layout_height="0dp"
+		android:layout_weight="1"
+		android:background="@color/log_bg"
+		android:fillViewport="true">
+
+		<TextView
+			android:id="@+id/output"
+			android:layout_width="match_parent"
+			android:layout_height="wrap_content"
+			android:fontFamily="monospace"
+			android:padding="12dp"
+			android:textColor="@color/text"
+			android:textIsSelectable="true"
+			android:textSize="12sp" />
+	</ScrollView>
+
+	<View
+		android:layout_width="match_parent"
+		android:layout_height="1dp"
+		android:background="@color/border" />
+
+	<HorizontalScrollView
+		android:layout_width="match_parent"
+		android:layout_height="wrap_content"
+		android:background="@color/surface"
+		android:scrollbars="none">
+
+		<LinearLayout
+			android:id="@+id/snippets"
+			android:layout_width="wrap_content"
+			android:layout_height="wrap_content"
+			android:orientation="horizontal"
+			android:paddingStart="8dp"
+			android:paddingEnd="2dp" />
+	</HorizontalScrollView>
+
+	<LinearLayout
+		android:layout_width="match_parent"
+		android:layout_height="wrap_content"
+		android:background="@color/surface"
+		android:gravity="center_vertical"
+		android:orientation="horizontal"
+		android:paddingStart="12dp"
+		android:paddingEnd="8dp">
+
+		<TextView
+			android:id="@+id/prompt"
+			android:layout_width="wrap_content"
+			android:layout_height="wrap_content"
+			android:ellipsize="start"
+			android:fontFamily="monospace"
+			android:maxWidth="110dp"
+			android:singleLine="true"
+			android:textColor="@color/text_muted"
+			android:textSize="13sp" />
+
+		<EditText
+			android:id="@+id/input"
+			android:layout_width="0dp"
+			android:layout_height="wrap_content"
+			android:layout_marginStart="6dp"
+			android:layout_weight="1"
+			android:background="@null"
+			android:fontFamily="monospace"
+			android:hint="@string/cli_hint"
+			android:imeOptions="actionSend|flagNoExtractUi|flagNoFullscreen"
+			android:importantForAutofill="no"
+			android:inputType="textNoSuggestions|textVisiblePassword"
+			android:minHeight="52dp"
+			android:textColor="@color/text"
+			android:textColorHint="@color/text_muted"
+			android:textSize="14sp" />
+
+		<Button
+			android:id="@+id/previous"
+			style="@style/Btn"
+			android:contentDescription="@string/cli_previous"
+			android:text="@string/cli_up" />
+
+		<Button
+			android:id="@+id/interrupt"
+			style="@style/Btn"
+			android:layout_marginStart="6dp"
+			android:text="@string/cli_interrupt" />
+
+		<Button
+			android:id="@+id/run"
+			style="@style/Btn"
+			android:layout_marginStart="6dp"
+			android:text="@string/cli_run" />
+	</LinearLayout>
+</LinearLayout>

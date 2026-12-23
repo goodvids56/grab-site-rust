@@ -509,6 +509,11 @@ a.ignore {
 }
 
 @media (width < 700px) {
+	/* The toolbar wraps onto several lines; don't keep them all on screen. */
+	.toolbar {
+		position: static;
+	}
+
 	.job-header {
 		flex-wrap: wrap;
 	}

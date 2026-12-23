@@ -86,6 +86,24 @@ export function splitUrls(text) {
 }
 
 /**
+ * The box of ignore set URLs, for --igsets: separated by spaces, new lines or
+ * commas. A comma inside a URL is escaped, as commas separate ignore sets.
+ */
+export function splitIgsetUrls(text) {
+	return String(text ?? "")
+		.split(/\s+|,+(?=https?:\/\/)/i)
+		.map((url) => url.replace(/^,+|,+$/g, "").replaceAll(",", "%2C"))
+		.filter(Boolean);
+}
+
+/** The patterns in the box of the crawl's own ignores, one per line. */
+export function splitIgnores(text) {
+	return String(text ?? "")
+		.split(/\r?\n/)
+		.filter((line) => line.trim() && !line.trim().startsWith("#"));
+}
+
+/**
  * The options and start URLs for a form's values. Every option is written
  * as --name=value, so a value that starts with "-" is never taken for an option.
  */
@@ -97,9 +115,12 @@ export function buildArgs(form) {
 			options.push(`--${name}=${value}`);
 		}
 	}
-	const igsets = (form.igsets ?? []).filter(Boolean);
+	const igsets = [...(form.igsets ?? []).filter(Boolean), ...splitIgsetUrls(form.igsetUrls)];
 	if (igsets.length) {
 		options.push(`--igsets=${igsets.join(",")}`);
+	}
+	for (const pattern of splitIgnores(form.ignores)) {
+		options.push(`--ignore=${pattern}`);
 	}
 	for (const [key, flag] of FLAGS) {
 		if (form[key]) {

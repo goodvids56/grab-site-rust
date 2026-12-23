@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A bar over the selected tab. -->
+<ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="@color/border">
+	<item>
+		<selector>
+			<item android:state_selected="true">
+				<layer-list>
+					<item android:drawable="@color/surface" />
+					<item android:drawable="@color/accent" android:gravity="top" android:height="3dp" />
+				</layer-list>
+			</item>
+			<item android:drawable="@color/surface" />
+		</selector>
+	</item>
+</ripple>

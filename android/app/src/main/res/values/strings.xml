@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools">
+	<string name="app_name" translatable="false">grab-site</string>
+
+	<string name="tab_crawls">Crawls</string>
+	<string name="tab_dashboard">Dashboard</string>
+	<string name="tab_cli">CLI</string>
+	<string name="tab_more">More</string>
+
+	<string name="gui_starting">Starting grab-site…</string>
+	<string name="gui_stopped">grab-site stopped.\n\n%s</string>
+	<string name="gui_start">Start it again</string>
+	<string name="dashboard_starting">Starting the dashboard…</string>
+	<string name="dashboard_off">The dashboard shows what every running crawl is downloading. It is off.</string>
+	<string name="dashboard_stopped">The dashboard server (gs-server) stopped.\n\n%s</string>
+	<string name="dashboard_start">Turn on the dashboard</string>
+
+	<string name="cli_hint">command</string>
+	<string name="cli_input_hint">input for the running program</string>
+	<string name="cli_run">Run</string>
+	<string name="cli_send">Send</string>
+	<string name="cli_up" translatable="false">↑</string>
+	<string name="cli_prompt" translatable="false">%s $</string>
+	<string name="cli_previous">Previous command</string>
+	<string name="cli_interrupt">Ctrl-C</string>
+	<string name="cli_intro" tools:ignore="TypographyDashes">Type grab-site commands here, or tap one below to start with it. For example:\n\n  grab-site --help\n  grab-site --1 https://example.com/\n\nCrawls started here show up on the dashboard. sh and Android\'s ls, cat, rm, … work too.\n\n</string>
+
+	<string name="menu_dashboard">Run the dashboard</string>
+	<string name="menu_files">Crawl files</string>
+	<string name="menu_termux">Use in Termux…</string>
+	<string name="menu_reload">Reload the page</string>
+	<string name="menu_quit">Stop everything and quit</string>
+	<string name="no_files_app">No app on this device can show the crawl files. In the CLI, they are in %s</string>
+
+	<string name="termux_title">Use in Termux</string>
+	<string name="termux_text">Paste this command into Termux to install grab-site, gs-server, gs-dump-urls and gs-ia-upload there. Run it again after updating this app.\n\n%s\n\nCrawls you start in Termux are shown on this app\'s dashboard while it is on.</string>
+	<string name="termux_copy">Copy</string>
+	<string name="termux_copy_open">Copy and open Termux</string>
+	<string name="termux_get">Copy and get Termux</string>
+	<string name="copied">Copied</string>
+
+	<string name="old_webview">Android System WebView %s is too old to show grab-site\'s pages properly. Update it (or Chrome) to version 123 or later.</string>
+
+	<string name="channel">Running crawls</string>
+	<string name="notification_idle">No crawls running</string>
+	<string name="notification_cli">A command is running in the CLI</string>
+	<plurals name="notification_crawls">
+		<item quantity="one">%d crawl running</item>
+		<item quantity="other">%d crawls running</item>
+	</plurals>
+	<string name="notification_stopping">Stopping after the current downloads…</string>
+	<string name="notification_stop">Stop</string>
+	<string name="notification_quit">Quit</string>
+	<string name="notification_kill">Stop now</string>
+
+	<string name="provider_summary">Crawls</string>
+</resources>

@@ -51,6 +51,16 @@ fn prompt_line(prompt: &str) -> std::io::Result<String> {
     Ok(line.trim().to_string())
 }
 
+/// Ask for a password without showing it. Without a terminal to ask on (in the
+/// Android app's command line, or with input from a pipe), read a line of stdin.
+fn prompt_password(prompt: &str) -> std::io::Result<String> {
+    #[cfg(unix)]
+    if std::fs::File::open("/dev/tty").is_err() {
+        return prompt_line(prompt);
+    }
+    rpassword::prompt_password(prompt)
+}
+
 async fn login(email: Option<String>, config: Option<PathBuf>) -> Result<(), String> {
     let path = config
         .or_else(ia::default_config_path)
@@ -61,7 +71,7 @@ async fn login(email: Option<String>, config: Option<PathBuf>) -> Result<(), Str
     };
     let password = match std::env::var("IA_PASSWORD") {
         Ok(p) if !p.is_empty() => p,
-        _ => rpassword::prompt_password("archive.org password: ").map_err(|e| e.to_string())?,
+        _ => prompt_password("archive.org password: ").map_err(|e| e.to_string())?,
     };
     if email.is_empty() || password.is_empty() {
         return Err("an email address and a password are needed".into());

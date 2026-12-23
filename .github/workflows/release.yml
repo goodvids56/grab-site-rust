@@ -109,6 +109,32 @@ jobs:
           Copy-Item README.md, LICENSE, extra_docs/pause_resume_grab_sites.ps1 $name
           Compress-Archive -Path $name -DestinationPath "$name.zip"
 
+      - name: Install Inno Setup
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --yes --no-progress }
+          "ISCC=$iscc" >> $env:GITHUB_ENV
+
+      - name: Make the installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $version = $env:TAG -replace '^v', ''
+          & $env:ISCC "/DVersion=$version" "/DBinDir=..\target\${{ matrix.target }}\release" `
+            "/Fgrab-site-$env:TAG-windows-setup" installer\grab-site.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+      - name: Upload the installer
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@main
+        with:
+          # Downloaded as the .exe itself, not in a .zip; its name is the file's.
+          archive: false
+          path: installer/Output/*.exe
+          if-no-files-found: error
+
       - uses: actions/upload-artifact@main
         with:
           name: grab-site-${{ matrix.target }}
@@ -117,9 +143,65 @@ jobs:
             grab-site-*.zip
           if-no-files-found: error
 
+  android:
+    name: Build (Android)
+    needs: prepare
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
+    steps:
+      - uses: actions/checkout@main
+
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal --target aarch64-linux-android --target x86_64-linux-android && rustup default stable
+
+      - name: Install the Android NDK
+        run: |
+          version=$(sed -n 's/.*ndkVersion = "\(.*\)"/\1/p' android/app/build.gradle.kts)
+          (yes || true) | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$version" > /dev/null
+
+      - name: Get the signing key
+        # An update only installs over an app signed with the same key. Without
+        # the secrets the APK is signed with a debug key made for this run.
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE" ]; then
+            base64 -d <<< "$KEYSTORE" > "$RUNNER_TEMP/release.jks"
+            echo "ANDROID_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          else
+            echo "::warning::No ANDROID_KEYSTORE_BASE64 secret: signing the APK with a temporary debug key, so it cannot be installed as an update"
+          fi
+
+      - name: Build
+        run: ./gradlew --no-daemon assembleRelease
+        working-directory: android
+        env:
+          JAVA_HOME: ${{ env.JAVA_HOME_21_X64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+
+      - name: Package
+        # The APK, and the programs by themselves for Termux.
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk "grab-site-${TAG}-android.apk"
+          name="grab-site-${TAG}-aarch64-linux-android"
+          mkdir "$name"
+          cp target/aarch64-linux-android/release/{grab-site,gs-server,gs-dump-urls,gs-ia-upload} README.md LICENSE "$name/"
+          tar czf "$name.tar.gz" "$name"
+
+      - uses: actions/upload-artifact@main
+        with:
+          name: grab-site-android
+          path: |
+            grab-site-*.apk
+            grab-site-*.tar.gz
+          if-no-files-found: error
+
   publish:
     name: Publish ${{ needs.prepare.outputs.tag }}
-    needs: [prepare, build]
+    needs: [prepare, build, android]
     runs-on: ubuntu-latest
     permissions:
       contents: write  # Create the tag and release, and upload the binaries

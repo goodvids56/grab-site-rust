@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A page served by grab-site or gs-server, and what to show without it. It is
+     included with an id, so it cannot be a merge. -->
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+	xmlns:tools="http://schemas.android.com/tools"
+	android:layout_width="match_parent"
+	android:layout_height="match_parent"
+	tools:ignore="MergeRootFrame">
+
+	<WebView
+		android:id="@+id/web"
+		android:layout_width="match_parent"
+		android:layout_height="match_parent"
+		android:visibility="gone" />
+
+	<LinearLayout
+		android:id="@+id/placeholder"
+		android:layout_width="match_parent"
+		android:layout_height="match_parent"
+		android:gravity="center_vertical"
+		android:orientation="vertical"
+		android:padding="24dp">
+
+		<TextView
+			android:id="@+id/message"
+			android:layout_width="match_parent"
+			android:layout_height="wrap_content"
+			android:layout_marginBottom="16dp"
+			android:textColor="@color/text"
+			android:textIsSelectable="true"
+			android:textSize="16sp" />
+
+		<Button android:id="@+id/start" style="@style/Btn" />
+	</LinearLayout>
+</FrameLayout>

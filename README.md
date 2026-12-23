@@ -46,6 +46,7 @@ of wpull; crawl directories made by grab-site 3 can still be resumed and inspect
 - [Install a pre-built binary](#install-a-pre-built-binary)
 - [Build from source (Linux, macOS, Windows)](#build-from-source-linux-macos-windows)
 - [Running on Windows](#running-on-windows)
+- [Running on Android](#running-on-android)
 - [Run with Docker](#run-with-docker)
 - [Upgrade an existing install](#upgrade-an-existing-install)
 - [Upgrading from grab-site 3](#upgrading-from-grab-site-3)
@@ -81,9 +82,17 @@ tar xzf grab-site-*.tar.gz
 cp grab-site-*/grab-site grab-site-*/gs-server grab-site-*/gs-dump-urls grab-site-*/gs-ia-upload ~/.local/bin/
 ```
 
-On Windows, extract the `.zip` (in PowerShell: `Expand-Archive grab-site-*.zip`)
+On Windows, run `grab-site-*-windows-setup.exe`. It installs the programs for
+your user (no administrator needed) in a folder you can choose, adds them to your
+`PATH`, and puts a *grab-site* shortcut in the Start menu that opens
+[the page for starting crawls](#starting-crawls-from-a-web-page---gui) and keeps
+crawls in `%USERPROFILE%\grab-site`. The installer is not signed, so Windows
+SmartScreen may warn about it: choose *More info*, then *Run anyway*. Without the
+installer, extract the `.zip` (in PowerShell: `Expand-Archive grab-site-*.zip`)
 and add the folder holding `grab-site.exe`, `gs-server.exe`,
 `gs-dump-urls.exe` and `gs-ia-upload.exe` to your `PATH`, or run them from that folder.
+
+![the Windows installer: choosing the folder, and updating](https://raw.githubusercontent.com/goodvids56/grab-site-rust/master/images/windows-installer.png)
 
 
 Build from source (Linux, macOS, Windows)
@@ -126,6 +135,63 @@ in this README works the same way, with these differences:
 - Windows Defender and other virus scanners can slow a crawl down a lot while
   they scan every WARC and database write. Consider excluding the folder you
   crawl into.
+
+
+Running on Android
+---
+
+The Android app holds all four programs, and runs on 64-bit phones and tablets
+with Android 8.0 or later.  Download `grab-site-*-android.apk` from the
+[releases page](https://github.com/goodvids56/grab-site-rust/releases) and open
+it.  The app has three tabs:
+
+*	**Crawls**: the page of [`grab-site --gui`](#starting-crawls-from-a-web-page---gui),
+	for starting, watching, stopping, resuming and uploading crawls.
+*	**Dashboard**: the `gs-server` dashboard, with every running crawl.  Turn
+	it off with *Run the dashboard* in the **More** menu.
+*	**CLI**: a command line with `grab-site`, `gs-server`, `gs-dump-urls`,
+	`gs-ia-upload` and Android's own `sh`, `ls`, `rm` and so on.  The Ctrl-C
+	button stops a crawl after its current downloads.  It is not a full terminal:
+	programs that draw on the whole screen don't work in it.
+
+<img src="https://raw.githubusercontent.com/goodvids56/grab-site-rust/master/images/android-crawls.png" width="200" alt="the Crawls tab"> <img src="https://raw.githubusercontent.com/goodvids56/grab-site-rust/master/images/android-crawl.png" width="200" alt="a finished crawl in the Crawls tab"> <img src="https://raw.githubusercontent.com/goodvids56/grab-site-rust/master/images/android-dashboard.png" width="200" alt="the Dashboard tab"> <img src="https://raw.githubusercontent.com/goodvids56/grab-site-rust/master/images/android-cli.png" width="200" alt="the CLI tab">
+
+Crawls go on while the app is in the background or the screen is off; a
+notification shows how many are running and has a Stop button.  If Android
+stops the app anyway (some phones do this to save battery; exempt grab-site
+from battery optimization in the system settings), continue the crawl under
+*Resume or upload a crawl* with its directory's name, or with `--resume`.
+
+Crawls are kept in the app's own storage, which is **deleted when you uninstall
+the app**.  *Crawl files* in the **More** menu opens them in Android's Files
+app, where you can copy WARCs elsewhere, edit a crawl's control files, or delete
+crawls.
+
+<img src="https://raw.githubusercontent.com/goodvids56/grab-site-rust/master/images/android-files.png" width="200" alt="the crawl directories in the Files app"> <img src="https://raw.githubusercontent.com/goodvids56/grab-site-rust/master/images/android-termux.png" width="200" alt="the command for Termux">
+
+### Termux
+
+grab-site also runs in [Termux](https://termux.dev/), in any of these ways:
+
+*	If you have the app, choose *Use in Termux…* in its **More** menu, and
+	paste the command it gives you into Termux.  This copies the four programs
+	out of the app into `$PREFIX/bin`; do it again after updating the app.
+*	Without the app, download `grab-site-*-aarch64-linux-android.tar.gz` from
+	the releases page, then extract it and copy the programs to `$PREFIX/bin`:
+
+	```
+	tar xzf grab-site-*-aarch64-linux-android.tar.gz
+	cp grab-site-*-aarch64-linux-android/g* $PREFIX/bin/
+	```
+
+*	Or build from source: `pkg install rust clang`, then the `cargo install`
+	command [above](#build-from-source-linux-macos-windows), and add
+	`~/.cargo/bin` to your `PATH`.
+
+Everything in this README then works as on Linux.  Crawls in Termux show up on
+the app's dashboard while the app is running, because both use port 29000; or
+run `gs-server` in Termux and open <http://127.0.0.1:29000/>.  Run
+`termux-wake-lock` before a long crawl so that it goes on with the screen off.
 
 
 Run with Docker
@@ -182,6 +248,9 @@ Upgrade an existing install
 ---
 
 Download a newer release, or run the `cargo install` command above again.
+On Windows, run the newer `grab-site-*-windows-setup.exe`: it finds the installed
+version and updates it, keeping your crawls and settings.  On Android, open the
+newer `.apk`.
 
 After upgrading, stop `gs-server` with `kill` or ctrl-c, then start it again.
 Existing `grab-site` crawls will automatically reconnect to the new server.
@@ -227,6 +296,28 @@ Options that are not stored in `DIR` (`--level`, `--page-requisites-level`,
 `--upload-to-ia` options, ...) must be
 repeated if you used non-default values.  Crawls started before `--resume`
 existed can be resumed too, as long as `DIR` still has its `wpull.db` and a `.cdx` file.
+
+### Ignore sets from URLs
+
+Besides the names of the [included ignore sets](ignore_sets), `--igsets` takes
+`http://` and `https://` URLs of text files, such as a list you share between
+crawls:
+
+```
+grab-site --igsets=forums,https://example.com/my-ignores.txt https://example.net/
+```
+
+The file has one [regular expression](https://docs.rs/regex/latest/regex/#syntax)
+per line, like the [included ones](ignore_sets/forums); blank lines and lines
+that start with `#` are skipped.  Link to the raw text, not to a web page that
+shows it (on GitHub, use the "Raw" link).  Write a comma inside a URL as `%2C`.
+
+The file is downloaded once, before the crawl begins, and kept in
+`DIR/igsets_from_urls/`, which `--resume` uses.
+
+To give a crawl its own ignores from the start, use `--ignore=REGEX` (more than
+once for more patterns), or `--import-ignores=FILE` for a local file.  With
+`--no-global-igset`, only the ignores you chose are used.
 
 ### Warnings
 
@@ -557,7 +648,7 @@ With no `--ia-*` options, a crawl of `https://www.example.com/` started at
 | description | `Web crawl of https://www.example.com/ on 2026-12-10 14:03:22` |
 | date | `2026-12-10` |
 | subject | `Web Crawl`, `www.example.com` |
-| scanner | `https://github.com/goodvids56/grab-site-rust (grab site rust) 4.0.5` (the running version) |
+| scanner | `https://github.com/goodvids56/grab-site-rust (grab site rust) 4.1.0` (the running version) |
 
 The item is remembered in `DIR/ia_item`, so `--resume` keeps uploading into
 it.  An example with other settings:
@@ -594,7 +685,8 @@ Changing ignores during the crawl
 While the crawl is running, you can edit `DIR/ignores` and `DIR/igsets`; the
 changes will be applied within a few seconds.
 
-`DIR/igsets` is a comma-separated list of ignore sets to use.
+`DIR/igsets` is a comma-separated list of ignore sets to use: names, or
+[URLs of text files](#ignore-sets-from-urls).
 
 `DIR/ignores` is a newline-separated list of [regular expressions](https://docs.rs/regex/latest/regex/#syntax)
 to use in addition to the ignore sets.  Lookaround and backreferences work too.
@@ -708,17 +800,46 @@ control files), `src/http.rs` (an HTTP/1.1 client that keeps the exact bytes for
 the WARC), `src/links.rs` (link extraction), `src/warc.rs` and `src/db.rs`. The
 dashboard's browser code is in `assets/dashboard/`.
 
+The Android app is in `android/`.  To build it, install the Android SDK (set
+`ANDROID_HOME`) with the NDK version named in `android/app/build.gradle.kts`, JDK
+17 or later, and the Rust targets, then run Gradle, which also builds the
+programs with `android/build-native.sh`:
+
+```
+rustup target add aarch64-linux-android x86_64-linux-android
+cd android
+./gradlew assembleDebug testDebugUnitTest lintDebug
+```
+
+The APK is `app/build/outputs/apk/debug/app-debug.apk`.  Add
+`-PgrabSite.abis=arm64-v8a` to build for phones only.
+`android/test-on-device.sh` tests it on a phone or an emulator.
+
 `dupespotter URL1 URL2` (built with the other programs, and not installed by
 default) shows how two pages differ after duplicate-page processing, which helps
 when tuning `src/dupespotter.rs`.
 
+The Windows installer is made from `installer/grab-site.iss` with [Inno
+Setup](https://jrsoftware.org/isinfo.php). Every run of the Tests workflow has an
+installer among its artifacts that shows the commit and the run's number as its
+version.
+
 To make a release, bump `version` in `Cargo.toml` (and run `cargo check` to update
 `Cargo.lock`), merge that to `master`, then open the repository's **Actions** tab,
 pick **Build and Release Binaries** and click **Run workflow**. That tags the
-commit `v` + the version, builds Linux, macOS and Windows binaries, publishes a
+commit `v` + the version, builds Linux, macOS, Windows and Android binaries, publishes a
 GitHub Release with generated notes and the binaries attached, and builds the
 Docker image for the tag. Publishing a release by hand on GitHub also builds and
 attaches the binaries.
+
+Android installs an update only if it is signed with the same key as the app it
+replaces.  Make a key once with `keytool -genkeypair -v -keystore release.jks
+-alias grab-site -keyalg RSA -keysize 4096 -validity 20000`, keep it safe, and
+add these repository secrets: `ANDROID_KEYSTORE_BASE64` (the output of `base64
+-w0 release.jks`), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and
+`ANDROID_KEY_PASSWORD`.  Without them the APK is signed with a different
+temporary key in every release, and users have to uninstall the app, and with it
+their crawls, to update.
 
 
 

@@ -52,6 +52,8 @@ pub struct Args {
     pub no_offsite_links: bool,
 
     /// Comma-separated list of ignore sets to use in addition to "global".
+    /// Each is the name of an included set or the http(s):// URL of a text
+    /// file with one regular expression per line.
     #[arg(long, value_name = "LIST", default_value = "")]
     pub igsets: String,
 
@@ -66,6 +68,12 @@ pub struct Args {
     /// Copy this file to DIR/ignores before the crawl begins.
     #[arg(long, value_name = "FILE")]
     pub import_ignores: Option<String>,
+
+    /// Add this regular expression to DIR/ignores before the crawl begins,
+    /// after those of --import-ignores.  Can be given more than once.
+    #[arg(long, value_name = "REGEX", allow_hyphen_values = true,
+          value_parser = crate::ignores::check_pattern)]
+    pub ignore: Vec<String>,
 
     /// Print all URLs being ignored to the terminal and dashboard.
     #[arg(long, overrides_with = "igoff")]
@@ -166,8 +174,8 @@ pub struct Args {
     /// The URL queue, control files, and WARC progress are reused; START_URL
     /// and --input-file are taken from the directory.  Options given again on
     /// the command line replace the stored values for --concurrency, --delay,
-    /// --max-content-length, --igsets, --no-global-igset, --video, --igon and
-    /// --import-ignores.  Other options (e.g. --level, --ua) are not
+    /// --max-content-length, --igsets, --no-global-igset, --video, --igon,
+    /// --import-ignores and --ignore.  Other options (e.g. --level, --ua) are not
     /// remembered and must be repeated.
     #[arg(long)]
     pub resume: bool,
@@ -424,7 +432,7 @@ impl Explicit {
             igsets: given(m, &["igsets", "ignore_sets", "no_global_igset"]),
             video: given(m, &["video", "no_video"]),
             igon: given(m, &["igon", "igoff"]),
-            import_ignores: given(m, &["import_ignores"]),
+            import_ignores: given(m, &["import_ignores", "ignore"]),
         }
     }
 }

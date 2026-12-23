@@ -2,16 +2,14 @@
 //! directory and its control files, then run the crawl.
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use rand::RngCore;
 use regex::Regex;
 
 use crate::cli::{Args, EngineArgs, Explicit};
 use crate::crawler::{CrawlConfig, run_crawl};
-use crate::util::{check_igset_name, is_http_url, parse_status_codes, split_igsets};
-
-pub const REMOTE_INPUT_TIMEOUT: Duration = Duration::from_secs(60);
+use crate::ignores::{check_igset, fetch_igset, save_igset, saved_igset};
+use crate::util::{is_http_url, parse_status_codes, split_igsets};
 
 /// A failure that ends grab-site with exit code 1 after logging the message.
 #[derive(Debug)]
@@ -56,11 +54,18 @@ fn write_igsets(dir: &Path, igsets: &str, no_global: bool) -> std::io::Result<()
     )
 }
 
-fn write_ignores(dir: &Path, import_ignores: Option<&str>) -> std::io::Result<()> {
-    let text = match import_ignores {
+fn write_ignores(dir: &Path, args: &Args) -> std::io::Result<()> {
+    let mut text = match &args.import_ignores {
         Some(path) => std::fs::read_to_string(path)?,
         None => String::new(),
     };
+    for pattern in &args.ignore {
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        text.push_str(pattern);
+        text.push('\n');
+    }
     write_text(dir, "ignores", &text)
 }
 
@@ -157,7 +162,7 @@ pub fn apply_resume_overrides(dir: &Path, explicit: &Explicit, args: &Args) -> s
         set_marker(dir, "igoff", !args.igon())?;
     }
     if explicit.import_ignores {
-        write_ignores(dir, args.import_ignores.as_deref())?;
+        write_ignores(dir, args)?;
     }
     Ok(())
 }
@@ -230,46 +235,9 @@ pub(crate) fn file_url(path: &Path) -> String {
 
 async fn download_input_file(url: &str, dest: &Path) -> Result<(), Fatal> {
     log::info!("Downloading input file from {url}");
-    let client = crate::http::HttpClient::new(crate::http::HttpOptions {
-        read_timeout: REMOTE_INPUT_TIMEOUT,
-        connect_timeout: REMOTE_INPUT_TIMEOUT,
-        dns_timeout: REMOTE_INPUT_TIMEOUT,
-        inet4_only: false,
-    });
-    let mut current =
-        url::Url::parse(url).map_err(|e| Fatal(format!("--input-file {url:?}: {e}")))?;
-    for _ in 0..10 {
-        let headers = vec![(
-            "User-Agent".to_string(),
-            format!("grab-site/{}", crate::VERSION),
-        )];
-        let ex = client
-            .send(&current, &headers)
-            .await
-            .map_err(|e| Fatal(format!("Cannot download {url}: {e}")))?;
-        let status = ex.head.status;
-        let location = ex.head.header("location").map(String::from);
-        let tmp = tempfile::tempfile()?;
-        let mut sink = crate::http::BodySink::new(tmp, Some(usize::MAX));
-        client
-            .read_body(ex, &mut sink)
-            .await
-            .map_err(|e| Fatal(format!("Cannot download {url}: {e}")))?;
-        if (300..400).contains(&status) {
-            if let Some(loc) = location {
-                current = current
-                    .join(&loc)
-                    .map_err(|e| Fatal(format!("Bad redirect from {current}: {e}")))?;
-                continue;
-            }
-        }
-        if !(200..300).contains(&status) {
-            fatal!("Cannot download {url}: HTTP status {status}");
-        }
-        std::fs::write(dest, sink.kept.unwrap_or_default())?;
-        return Ok(());
-    }
-    fatal!("Cannot download {url}: too many redirects")
+    let body = crate::http::download(url).await.map_err(Fatal)?;
+    std::fs::write(dest, body)?;
+    Ok(())
 }
 
 /// Run grab-site with parsed arguments. Returns the process exit code.
@@ -462,14 +430,8 @@ async fn run(mut args: Args, explicit: Explicit) -> Result<i32, Fatal> {
 
     // Check ignore set names before anything is created, so a typo fails fast.
     let igsets = args.effective_igsets().to_string();
-    for name in split_igsets(&igsets) {
-        check_igset_name(&name).map_err(Fatal)?;
-        if crate::assets::ignore_set(&name).is_none() {
-            fatal!(
-                "Unknown ignore set {name:?}; available: {}",
-                crate::assets::ignore_set_names().join(", ")
-            );
-        }
+    for entry in split_igsets(&igsets) {
+        check_igset(&entry).map_err(Fatal)?;
     }
 
     let input_is_remote = input_file.as_deref().is_some_and(is_http_url);
@@ -568,6 +530,16 @@ async fn run(mut args: Args, explicit: Explicit) -> Result<i32, Fatal> {
     let working_dir = absolute(args.dir.as_deref().unwrap_or(&warc_name_));
     let temp_dir = working_dir.join("temp");
 
+    // Download ignore sets before anything is created, so a bad URL fails
+    // fast. A resumed crawl uses the copies it has.
+    let mut downloaded_igsets = Vec::new();
+    for url in split_igsets(&igsets).into_iter().filter(|e| is_http_url(e)) {
+        if !(args.resume && saved_igset(&working_dir, &url).is_file()) {
+            let text = fetch_igset(&url).await.map_err(Fatal)?;
+            downloaded_igsets.push((url, text));
+        }
+    }
+
     if args.resume {
         match crate::warc::recover_journals(&working_dir, &warc_name_) {
             Ok(changed) => {
@@ -582,6 +554,9 @@ async fn run(mut args: Args, explicit: Explicit) -> Result<i32, Fatal> {
                 "Cannot undo the interrupted WARC write in {}: {e}; remove the *-wpullinc file named there after checking the WARC by hand",
                 working_dir.display()
             ),
+        }
+        for (url, text) in &downloaded_igsets {
+            save_igset(&working_dir, url, text)?;
         }
         apply_resume_overrides(&working_dir, &explicit, &args)?;
         // A fresh temp/ avoids stale files from the interrupted run.
@@ -623,6 +598,9 @@ async fn run(mut args: Args, explicit: Explicit) -> Result<i32, Fatal> {
             "max_content_length",
             &args.max_content_length.to_string(),
         )?;
+        for (url, text) in &downloaded_igsets {
+            save_igset(dir, url, text)?;
+        }
         write_igsets(dir, &igsets, args.no_global_igset)?;
         if args.video() {
             set_marker(dir, "video", true)?;
@@ -630,7 +608,7 @@ async fn run(mut args: Args, explicit: Explicit) -> Result<i32, Fatal> {
         if !args.igon() {
             set_marker(dir, "igoff", true)?;
         }
-        write_ignores(dir, args.import_ignores.as_deref())?;
+        write_ignores(dir, &args)?;
         write_text(dir, "delay", &args.delay)?;
         write_text(dir, "scrape", "")?;
         write_text(dir, "warc_name", &warc_name_)?;

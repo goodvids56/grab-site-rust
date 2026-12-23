@@ -72,9 +72,17 @@
 			</fieldset>
 
 			<fieldset class="checks">
-				<legend>Ignore sets <small>(in addition to global)</small></legend>
+				<legend>Ignores <small>(in addition to global)</small></legend>
 				<div id="igsets" class="igsets"></div>
 				<label><input type="checkbox" name="noGlobalIgset"> Don't use the global ignore set</label>
+				<label class="field wide">
+					<span>Your own ignores <small>(regular expressions, one per line; you can change them during the crawl)</small></span>
+					<textarea name="ignores" rows="3" placeholder="/calendar/" spellcheck="false"></textarea>
+				</label>
+				<label class="field wide">
+					<span>Ignore sets from URLs <small>(links to text files with one pattern per line; one link per line)</small></span>
+					<textarea name="igsetUrls" rows="2" placeholder="https://example.com/ignores.txt" spellcheck="false"></textarea>
+				</label>
 			</fieldset>
 
 			<details class="more">

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The colors of assets/dashboard/dashboard.css. -->
+<resources>
+	<color name="page_bg">#f1ede7</color>
+	<color name="surface">#ffffff</color>
+	<color name="log_bg">#fbf8f2</color>
+	<color name="text">#1d1b18</color>
+	<color name="text_muted">#6b645b</color>
+	<color name="border">#dcd4c8</color>
+	<color name="accent">#5b3f22</color>
+
+	<color name="icon_bg">#5b3f22</color>
+</resources>

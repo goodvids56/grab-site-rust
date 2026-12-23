@@ -1,7 +1,7 @@
 // Run with: node --test tests/js/
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { buildArgs, commandLine, iaArgs, shellQuote, splitUrls, uploadArgs } from "../../assets/gui/args.js";
+import { buildArgs, commandLine, iaArgs, shellQuote, splitIgsetUrls, splitUrls, uploadArgs } from "../../assets/gui/args.js";
 
 describe("buildArgs", () => {
   test("fields left at grab-site's defaults add no options", () => {
@@ -40,6 +40,34 @@ describe("buildArgs", () => {
       "--1",
       "--no-video",
     ]);
+  });
+});
+
+describe("own ignores", () => {
+  test("each line is an --ignore; blank lines and comments are left out", () => {
+    const { options, urls } = buildArgs({
+      noGlobalIgset: true,
+      ignores: "/calendar/\r\n\n  # note\n\\?sort=a,b\n",
+      urls: "https://e.com/",
+    });
+    assert.deepEqual(options, ["--ignore=/calendar/", "--ignore=\\?sort=a,b", "--no-global-igset"]);
+    assert.equal(
+      commandLine(options, urls),
+      "grab-site --ignore=/calendar/ '--ignore=\\?sort=a,b' --no-global-igset https://e.com/",
+    );
+  });
+});
+
+describe("ignore sets from URLs", () => {
+  test("are added to the checked ones, however they are separated", () => {
+    const { options } = buildArgs({
+      igsets: ["forums"],
+      igsetUrls: "https://e.com/a.txt\n https://e.com/b.txt, http://f.com/c,d.txt,https://g.com/ ",
+    });
+    assert.deepEqual(options, [
+      "--igsets=forums,https://e.com/a.txt,https://e.com/b.txt,http://f.com/c%2Cd.txt,https://g.com/",
+    ]);
+    assert.deepEqual(splitIgsetUrls(undefined), []);
   });
 });
 

@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::{StatusCode, header};
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use futures_util::{SinkExt, StreamExt};
 
 const GRAB_SITE: &str = env!("CARGO_BIN_EXE_grab-site");
@@ -69,6 +69,12 @@ async fn site(State(hits): State<Hits>, req: Request) -> Response {
                 .body(Body::from(gz.finish().unwrap()))
                 .unwrap()
         }
+        "/ignores.txt" => "# Comment\r\n^http://{any_start_netloc}/many/\r\n".into_response(),
+        "/to-ignores" => Response::builder()
+            .status(302)
+            .header(header::LOCATION, "/ignores.txt")
+            .body(Body::empty())
+            .unwrap(),
         "/err500" => Response::builder()
             .status(500)
             .body(Body::from("oops"))
@@ -502,6 +508,125 @@ fn stop_file_then_resume_finishes_the_crawl() {
     );
 }
 
+/// The one ignore set a crawl directory has downloaded.
+fn saved_igset(dir: &Path) -> PathBuf {
+    let mut files = std::fs::read_dir(dir.join("igsets_from_urls")).unwrap();
+    let path = files.next().unwrap().unwrap().path();
+    assert!(files.next().is_none());
+    path
+}
+
+#[test]
+fn ignores_from_options_and_urls() {
+    let (lists, list_hits) = start_site(0);
+    let (site, hits) = start_site(30);
+    let work = tempfile::tempdir().unwrap();
+    let port = free_port();
+    let dir = work.path().join("d");
+
+    // Bad ones fail before DIR is created.
+    for (path, error) in [
+        ("missing.txt", "HTTP status 404"),
+        ("page2.html", "it is a web page"),
+    ] {
+        let url = format!("--igsets=forums,{lists}{path}");
+        let out = run(GRAB_SITE, &[&url, "--dir=d", &site], work.path(), port);
+        assert_eq!(out.code, 1, "{}{}", out.stdout, out.stderr);
+        assert!(out.stderr.contains(error), "{}", out.stderr);
+        assert!(!dir.exists());
+    }
+
+    // Own ignores follow the imported ones.
+    std::fs::write(work.path().join("mine"), "/a/").unwrap();
+    let page = format!("{site}page2.html");
+    let own = ["--import-ignores=mine", "--ignore=/b/", "--ignore", "-c"];
+    let own = [&own[..], &["--no-global-igset", "--1", "--dir=own", &page]].concat();
+    let out = run(GRAB_SITE, &own, work.path(), port);
+    assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
+    assert!(
+        out.stdout.contains("Using these 3 ignores:"),
+        "{}",
+        out.stdout
+    );
+    assert_eq!(
+        std::fs::read_to_string(work.path().join("own/ignores")).unwrap(),
+        "/a/\n/b/\n-c\n"
+    );
+    hits.lock().unwrap().clear();
+
+    // Used together with a shipped one; the start URL is never ignored.
+    let start = format!("{site}many/0");
+    let igsets = format!("--igsets=forums,{lists}to-ignores");
+    let args = ["--igon", "--no-sitemaps", "--dir=d", &igsets];
+    let out = run(
+        GRAB_SITE,
+        &[&args[..], &[&start]].concat(),
+        work.path(),
+        port,
+    );
+    assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
+    let netloc = site.trim_start_matches("http://").trim_end_matches('/');
+    let ignored = format!(
+        "IGNOR {site}many/1\n   by ^http://{}/many/",
+        netloc.replace('.', r"\.")
+    );
+    assert!(
+        out.stdout.contains(&ignored),
+        "{}{}",
+        out.stdout,
+        out.stderr
+    );
+    assert_eq!(hits.lock().unwrap().len(), 1);
+    assert_eq!(
+        std::fs::read_to_string(dir.join("igsets")).unwrap(),
+        format!("global,forums,{lists}to-ignores")
+    );
+    assert!(
+        std::fs::read_to_string(saved_igset(&dir))
+            .unwrap()
+            .contains("/many/")
+    );
+
+    // Resuming uses the copy, also when the option is repeated as the GUI does.
+    let before = list_hits.lock().unwrap()["/ignores.txt"];
+    let out = run(
+        GRAB_SITE,
+        &[&args[..], &["--resume"]].concat(),
+        work.path(),
+        port,
+    );
+    assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
+    assert_eq!(list_hits.lock().unwrap()["/ignores.txt"], before);
+}
+
+#[test]
+fn igset_url_added_during_the_crawl() {
+    let (lists, _) = start_site(0);
+    let (site, hits) = start_site(1000);
+    let work = tempfile::tempdir().unwrap();
+    let dir = work.path().join("d");
+    let mut child = Command::new(GRAB_SITE)
+        .args(["--concurrency=1", "--delay=50", "--no-sitemaps", "--dir=d"])
+        .arg(format!("{site}many/0"))
+        .current_dir(work.path())
+        .env("GRAB_SITE_PORT", free_port().to_string())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    wait_for("some progress", || hits.lock().unwrap().len() >= 3);
+    std::fs::write(dir.join("igsets"), format!("global,{lists}ignores.txt")).unwrap();
+    // The next page is ignored, which leaves nothing to crawl.
+    let mut status = None;
+    wait_for("the crawl to end", || {
+        status = child.try_wait().unwrap();
+        status.is_some()
+    });
+    assert_eq!(status.unwrap().code(), Some(0));
+    assert!(hits.lock().unwrap().len() < 900);
+    assert!(saved_igset(&dir).is_file());
+}
+
 #[test]
 fn bad_options_fail_before_creating_dir() {
     let work = tempfile::tempdir().unwrap();
@@ -509,6 +634,7 @@ fn bad_options_fail_before_creating_dir() {
     let cases: &[&[&str]] = &[
         &["--igsets", "nonexistent", "--dir", "d", "http://e.com/"],
         &["--igsets", "../global", "--dir", "d", "http://e.com/"],
+        &["--import-ignores", "none", "--dir", "d", "http://e.com/"],
         &["--dir", "d", "example.com"],
         &[
             "--dir",
@@ -539,6 +665,9 @@ fn bad_options_fail_before_creating_dir() {
         work.path(),
         port,
     );
+    assert_eq!(out.code, 2, "usage error");
+    let bad_ignore = ["--ignore=(", "--dir=d", "http://e.com/"];
+    let out = run(GRAB_SITE, &bad_ignore, work.path(), port);
     assert_eq!(out.code, 2, "usage error");
     let bad_port = Command::new(GRAB_SITE)
         .args(["--dir", "d", "http://e.com/"])
@@ -942,6 +1071,35 @@ fn gs_ia_upload_login_then_upload() {
     assert!(a.exists(), "kept without --ia-delete-after-upload");
 }
 
+/// Without a terminal, as in the Android app's command line, the password is
+/// read from stdin.
+#[cfg(target_os = "linux")]
+#[test]
+fn gs_ia_upload_login_without_a_terminal() {
+    use std::io::Write;
+    let (ia, _) = start_fake_ia();
+    let home = tempfile::tempdir().unwrap();
+    let mut child = ia_command("setsid", home.path(), &ia)
+        .args(["--wait", GS_IA_UPLOAD, "login"])
+        .stdin(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"me@example.com\nhunter2\n")
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{stderr}");
+    assert!(stderr.contains("archive.org password: "), "{stderr}");
+    let config = home.path().join(".config/internetarchive/ia.ini");
+    let text = std::fs::read_to_string(&config).unwrap();
+    assert!(text.contains("access = LOGINAK"), "{text}");
+}
+
 #[test]
 fn resume_uploads_segments_of_the_interrupted_run() {
     let (site, hits) = start_site(30);
@@ -1275,7 +1433,14 @@ fn gui_starts_stops_and_resumes_crawls() {
         "POST",
         "/api/start",
         Some(serde_json::json!({
-            "options": ["--concurrency=1", "--delay=50", "--no-sitemaps", "--dir=many"],
+            "options": [
+                "--concurrency=1",
+                "--delay=50",
+                "--no-sitemaps",
+                "--dir=many",
+                "--ignore=/first/",
+                "--ignore=/second/",
+            ],
             "urls": [format!("{site}many/0")],
         })),
     )["n"]
@@ -1294,6 +1459,13 @@ fn gui_starts_stops_and_resumes_crawls() {
     assert_eq!(job["state"], "finished", "{}", gui.log_text(n));
     let dir = work.path().join("many");
     assert!(dump(&dir.join("wpull.db"), "done").len() < 31);
+    let ignores = || std::fs::read_to_string(dir.join("ignores")).unwrap();
+    assert_eq!(ignores(), "/first/\n/second/\n");
+    gui.api(
+        "POST",
+        &format!("/api/jobs/{n}/controls"),
+        Some(serde_json::json!({"ignores": "/changed/", "delay": "20", "concurrency": "3"})),
+    );
 
     let resumed = gui.api("POST", &format!("/api/jobs/{n}/resume"), None)["n"]
         .as_u64()
@@ -1303,6 +1475,13 @@ fn gui_starts_stops_and_resumes_crawls() {
     assert!(job["command"].as_str().unwrap().contains("--resume"));
     assert!(gui.log_text(resumed).contains("Resuming crawl"));
     assert_eq!(dump(&dir.join("wpull.db"), "done").len(), 31);
+    // Resuming keeps the changes.
+    assert_eq!(ignores(), "/changed/\n");
+    assert_eq!(std::fs::read_to_string(dir.join("delay")).unwrap(), "20");
+    assert_eq!(
+        std::fs::read_to_string(dir.join("concurrency")).unwrap(),
+        "3"
+    );
 }
 
 /// The names of the files PUT to the fake archive.org.

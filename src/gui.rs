@@ -43,8 +43,9 @@ pub const LOG_LINES: usize = 2000;
 /// Longest output line kept, in characters; the rest of a longer line is cut.
 const MAX_LINE_CHARS: usize = 8192;
 
-/// Options that name what a crawl crawls and where. Resuming a crawl takes
-/// them from its directory, so they are left out of its command line.
+/// Options that resuming a crawl takes from its directory, so they are left
+/// out of its command line: what it crawls and where, and the settings kept in
+/// control files. Repeating those would undo changes made during the crawl.
 const NOT_FOR_RESUME: &[&str] = &[
     "start_url",
     "input_file",
@@ -52,6 +53,20 @@ const NOT_FOR_RESUME: &[&str] = &[
     "dir",
     "resume",
     "upload_only",
+    // Control files; the same options as in cli::Explicit.
+    "concurrency",
+    "concurrent",
+    "delay",
+    "max_content_length",
+    "igsets",
+    "ignore_sets",
+    "no_global_igset",
+    "video",
+    "no_video",
+    "igon",
+    "igoff",
+    "import_ignores",
+    "ignore",
 ];
 
 /// A crawl to start: the arguments for grab-site (after the program name),
@@ -153,8 +168,8 @@ pub fn prepare(
 }
 
 /// The command line that resumes a crawl started with `argv` in `dir`: the
-/// same options, without the start URLs, --input-file, --id and --dir, which
-/// --resume reads from the directory.
+/// same options, without the start URLs and the options that --resume reads
+/// from the directory.
 pub fn resume_argv(argv: &[String], dir: &Path) -> Vec<String> {
     let cmd = Args::command();
     let mut out = Vec::new();
@@ -306,8 +321,18 @@ fn random_hex() -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+/// Where gs-server is: next to grab-site, named the way grab-site is. Android
+/// only runs programs that an app packages as native libraries, so there
+/// grab-site is libgrab-site.so and gs-server is libgs-server.so.
 fn gs_server_path(exe: &Path) -> PathBuf {
-    exe.with_file_name(format!("gs-server{}", std::env::consts::EXE_SUFFIX))
+    let packaged = exe
+        .file_name()
+        .is_some_and(|name| name == "libgrab-site.so");
+    exe.with_file_name(if packaged {
+        "libgs-server.so".to_string()
+    } else {
+        format!("gs-server{}", std::env::consts::EXE_SUFFIX)
+    })
 }
 
 /// The dashboard's address, from GRAB_SITE_HOST and GRAB_SITE_PORT, as crawls find it.
@@ -1181,6 +1206,20 @@ mod tests {
     }
 
     #[test]
+    fn gs_server_is_next_to_grab_site() {
+        let name = format!("gs-server{}", std::env::consts::EXE_SUFFIX);
+        assert_eq!(
+            gs_server_path(&Path::new("bin").join("grab-site")),
+            Path::new("bin").join(name)
+        );
+        // As packaged in the Android app.
+        assert_eq!(
+            gs_server_path(&Path::new("lib").join("libgrab-site.so")),
+            Path::new("lib").join("libgs-server.so")
+        );
+    }
+
+    #[test]
     fn prepare_names_the_directory_like_grab_site() {
         let p = prep(
             &["--concurrency=3"],
@@ -1256,11 +1295,25 @@ mod tests {
             "--id=abc",
             "-i",
             "list.txt",
+            "--import-ignores=mine.txt",
+            "--ignore=/a/",
+            "--ignore",
+            "-b",
             "--max-content-length",
             "-1",
             "--dir",
             "old",
             "--1",
+            "--delay=5",
+            "--concurrent=4",
+            "--igsets=forums",
+            "--ignore-sets=blogs",
+            "--no-global-igset",
+            "--video",
+            "--no-video",
+            "--igoff",
+            "--ua",
+            "me",
             "--wpull-args=--tries=2",
             "http://e.com/",
             "--",
@@ -1269,19 +1322,21 @@ mod tests {
         assert_eq!(
             resume_argv(&argv, Path::new("/work/old")),
             s(&[
-                "--concurrency",
-                "3",
-                "--max-content-length",
-                "-1",
                 "--1",
+                "--ua",
+                "me",
                 "--wpull-args=--tries=2",
                 "--resume",
                 "--dir=/work/old",
             ])
         );
-        let resumed = resume_argv(&s(&["--resume", "--dir=/a", "--igon"]), Path::new("/a"));
-        assert_eq!(resumed, s(&["--igon", "--resume", "--dir=/a"]));
+        let resumed = resume_argv(&s(&["--resume", "--dir=/a", "--1"]), Path::new("/a"));
+        assert_eq!(resumed, s(&["--1", "--resume", "--dir=/a"]));
         assert!(parse(&resumed).is_ok());
+        let cmd = Args::command();
+        for id in NOT_FOR_RESUME {
+            assert!(cmd.get_arguments().any(|a| a.get_id() == id), "{id}");
+        }
     }
 
     #[test]
@@ -1317,11 +1372,8 @@ mod tests {
         }
         // Resuming leaves --upload-only out.
         assert_eq!(
-            resume_argv(
-                &s(&["--upload-only", "--dir=/c", "--igon"]),
-                Path::new("/c")
-            ),
-            s(&["--igon", "--resume", "--dir=/c"])
+            resume_argv(&s(&["--upload-only", "--dir=/c", "--1"]), Path::new("/c")),
+            s(&["--1", "--resume", "--dir=/c"])
         );
     }
 

@@ -91,7 +91,7 @@ details.controls[open],
 
 .row {
 	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+	grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
 	gap: 10px 12px;
 }
 
@@ -147,7 +147,7 @@ input[type="checkbox"] {
 
 fieldset.checks {
 	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+	grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
 	gap: 4px 16px;
 	margin: 0;
 	padding: 8px 12px 10px;
@@ -158,6 +158,10 @@ fieldset.checks {
 		padding: 0 4px;
 		font-weight: 600;
 	}
+}
+
+.checks > .wide {
+	grid-column: 1 / -1;
 }
 
 .igsets {
@@ -251,4 +255,26 @@ details.more[open] {
 
 .job-card .log-window .line:hover {
 	text-decoration: none;
+}
+
+/* ---- Phones ---- */
+
+@media (width < 700px) {
+	.where {
+		flex-basis: 100%;
+		order: 1;
+	}
+
+	.buttons,
+	.job-tools {
+		flex-wrap: wrap;
+	}
+
+	.job-tools {
+		flex: 0 1 auto;
+	}
+
+	.job-info {
+		overflow-wrap: anywhere;
+	}
 }

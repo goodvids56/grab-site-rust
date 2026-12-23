@@ -1,9 +1,12 @@
 //! Ignore patterns: regular expressions matched against every URL before it
 //! is queued or fetched.
 
+use std::path::{Path, PathBuf};
+
 use regex::{RegexSet, RegexSetBuilder};
 
 use crate::assets;
+use crate::util::is_http_url;
 
 /// One compiled ignore pattern.
 enum Compiled {
@@ -120,6 +123,66 @@ pub fn include_ignore_line(line: &str) -> bool {
     !stripped.is_empty() && !stripped.starts_with('#')
 }
 
+/// Fail unless entry, from --igsets, is a shipped ignore set or a URL.
+pub fn check_igset(entry: &str) -> Result<(), String> {
+    if is_http_url(entry) {
+        return Ok(());
+    }
+    patterns_for_ignore_set(entry).map(|_| ())
+}
+
+/// Where a crawl directory keeps its copy of the ignore set at url.
+pub fn saved_igset(dir: &Path, url: &str) -> PathBuf {
+    use md5::Digest;
+    // The end of the URL for people, and a hash to tell URLs apart.
+    let name: String = url
+        .chars()
+        .map(|c| match c {
+            c if c.is_ascii_alphanumeric() || "-_.".contains(c) => c,
+            _ => '-',
+        })
+        .collect();
+    let hash = data_encoding::HEXLOWER.encode(&md5::Md5::digest(url)[..4]);
+    let tail = &name[name.len().saturating_sub(60)..];
+    dir.join("igsets_from_urls").join(format!("{hash}-{tail}"))
+}
+
+/// Download the ignore set at url: a text file with one pattern per line.
+pub async fn fetch_igset(url: &str) -> Result<String, String> {
+    log::info!("Downloading ignore set from {url}");
+    let text = igset_text(crate::http::download(url).await?)
+        .map_err(|e| format!("Cannot use {url} as an ignore set: {e}"))?;
+    let count = pattern_lines(&text)
+        .filter(|l| include_ignore_line(l))
+        .count();
+    log::info!("Downloaded an ignore set of {count} patterns from {url}");
+    Ok(text)
+}
+
+fn igset_text(body: Vec<u8>) -> Result<String, String> {
+    let text = String::from_utf8(body).map_err(|_| "it is not UTF-8 text")?;
+    // Windows editors can put a byte order mark first.
+    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+    // A page's lines would be patterns too, and could match any URL.
+    let start: String = text.trim_start().chars().take(14).collect();
+    let start = start.to_ascii_lowercase();
+    if start.starts_with("<!doctype html") || start.starts_with("<html") {
+        return Err("it is a web page, not a text file; use the link to the raw file".into());
+    }
+    Ok(text.to_string())
+}
+
+/// Keep a downloaded ignore set in a crawl directory.
+pub fn save_igset(dir: &Path, url: &str, text: &str) -> std::io::Result<()> {
+    let path = saved_igset(dir, url);
+    let parent = path.parent().expect("saved_igset adds a directory");
+    std::fs::create_dir_all(parent)?;
+    // The crawl may read it at any time, so it appears all at once.
+    let part = path.with_extension("part");
+    std::fs::write(&part, text)?;
+    std::fs::rename(part, path)
+}
+
 /// The lines of a shipped ignore set.
 pub fn patterns_for_ignore_set(name: &str) -> Result<Vec<String>, String> {
     crate::util::check_igset_name(name)?;
@@ -130,6 +193,24 @@ pub fn patterns_for_ignore_set(name: &str) -> Result<Vec<String>, String> {
         )
     })?;
     Ok(pattern_lines(body).map(String::from).collect())
+}
+
+/// Check one pattern for DIR/ignores, from --ignore.
+pub fn check_pattern(pattern: &str) -> Result<String, String> {
+    if pattern.contains(['\n', '\r']) {
+        return Err("give each pattern its own --ignore".into());
+    }
+    if !include_ignore_line(pattern) {
+        return Err("it is blank or a comment; write a leading # as \\#".into());
+    }
+    let host = "example.com".to_string();
+    match CombinedRegexp::new(&expand_pattern(pattern, [&host]))
+        .rejected
+        .pop()
+    {
+        Some((_, error)) => Err(error),
+        None => Ok(pattern.to_string()),
+    }
 }
 
 /// The lines of an ignore file. A line ends at "\n" or "\r\n", so files
@@ -262,6 +343,52 @@ mod tests {
     fn pattern_lines_accept_windows_line_endings() {
         let lines: Vec<&str> = pattern_lines("a\r\nb \n\r\nc").collect();
         assert_eq!(lines, vec!["a", "b ", "", "c"]);
+    }
+
+    #[test]
+    fn patterns_are_checked() {
+        for good in [
+            "/a/",
+            "x(?!y)",
+            "^http://{any_start_netloc}/b",
+            " c",
+            r"\#d",
+        ] {
+            assert_eq!(check_pattern(good).unwrap(), good);
+        }
+        for bad in ["", "  ", "# a", "a\nb", "(", "*"] {
+            assert!(check_pattern(bad).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn igsets_from_urls() {
+        let dir = Path::new("d");
+        let a = saved_igset(dir, "https://e.com/x/ignores.txt?a=1");
+        assert!(a.starts_with("d/igsets_from_urls"));
+        let name = a.file_name().unwrap().to_str().unwrap();
+        assert!(name.ends_with("-https---e.com-x-ignores.txt-a-1"), "{name}");
+        assert_ne!(a, saved_igset(dir, "https://e.com/x/ignores.txt?a+1"));
+        let long = saved_igset(dir, &format!("https://e.com/{}\u{e9}.txt", "x".repeat(500)));
+        assert!(long.file_name().unwrap().len() < 80);
+
+        assert!(check_igset("https://e.com/ignores.txt").is_ok());
+        assert!(check_igset("global").is_ok());
+        assert!(check_igset("ftp://e.com/ignores.txt").is_err());
+
+        let text = |s: &str| igset_text(s.as_bytes().to_vec());
+        assert_eq!(text("\u{feff}/a/\r\n").unwrap(), "/a/\r\n");
+        assert!(text("\n<!DOCTYPE html><p>").is_err());
+        assert!(text("<HTML>").is_err());
+        assert!(igset_text(vec![0xff, 0xfe, b'a', 0]).is_err());
+
+        let tmp = tempfile::tempdir().unwrap();
+        save_igset(tmp.path(), "https://e.com/i", "/a/\n").unwrap();
+        save_igset(tmp.path(), "https://e.com/i", "/b/\n").unwrap();
+        let saved = saved_igset(tmp.path(), "https://e.com/i");
+        assert_eq!(std::fs::read_to_string(&saved).unwrap(), "/b/\n");
+        let files = std::fs::read_dir(saved.parent().unwrap()).unwrap();
+        assert_eq!(files.count(), 1);
     }
 
     #[test]
