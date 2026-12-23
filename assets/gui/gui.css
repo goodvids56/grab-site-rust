@@ -80,12 +80,23 @@ details.controls[open],
 	gap: 10px;
 }
 
+/* Newer browsers put everything after the summary in a box of its own, so the
+ * gap above doesn't reach it. A rule of its own, as older ones would drop a
+ * whole rule for a selector they don't know. */
+details[open]::details-content {
+	display: grid;
+	gap: 10px;
+}
+
 #ia-login {
 	margin-bottom: 12px;
 }
 
+/* "anywhere" lets long paths and URLs wrap, rather than widen the form they are
+ * in past the edge of a phone's screen. */
 .note {
 	margin: 0;
+	overflow-wrap: anywhere;
 	color: var(--text-muted);
 }
 
@@ -199,6 +210,7 @@ details.more[open] {
 	font-family: var(--font-mono);
 	font-size: 12px;
 	white-space: pre-wrap;
+	overflow-wrap: anywhere;
 }
 
 .warn {
