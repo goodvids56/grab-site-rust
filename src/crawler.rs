@@ -31,13 +31,14 @@ use crate::db::{LinkType, NewUrl, QueuedUrl, Status, UrlTable};
 use crate::dupes::{Dupes, DupesOnDisk};
 use crate::http::{BodySink, ErrorKind, FetchError, HttpClient, HttpOptions, ResponseHead};
 use crate::ignores::{
-    CombinedRegexp, expand_pattern, include_ignore_line, patterns_for_ignore_set,
+    CombinedRegexp, expand_pattern, fetch_igset, include_ignore_line, patterns_for_ignore_set,
+    save_igset, saved_igset,
 };
 use crate::links::{DocKind, Link, doc_kind, extract};
 use crate::urls::{
     UrlOptions, directory_of, has_video_ext, host_of, normalize, raw_netloc, resolve,
 };
-use crate::util::{Limit, parse_delay, split_igsets, unix_time_f64};
+use crate::util::{Limit, is_http_url, parse_delay, split_igsets, unix_time_f64};
 use crate::warc::{WarcConfig, WarcWriter};
 
 /// Bodies up to this size are kept in memory for link extraction.
@@ -209,6 +210,10 @@ struct Crawl {
     scope: RwLock<Scope>,
     skipped_videos: Mutex<File>,
     skipped_max_content_length: Mutex<File>,
+    /// URLs of ignore sets being downloaded.
+    igset_downloads: Arc<Mutex<HashSet<String>>>,
+    /// Set when one of them has arrived and the ignores need a rebuild.
+    igset_downloaded: Arc<AtomicBool>,
     stopping: AtomicBool,
     errors: ErrorCounts,
     temp_dir: PathBuf,
@@ -351,7 +356,8 @@ impl Crawl {
         // Check both (no short-circuit) so each records its pending mtime.
         let igsets_changed = p.igsets.has_changed(&self.stats);
         let ignores_changed = p.ignores_file.has_changed(&self.stats);
-        if !(igsets_changed || ignores_changed) {
+        let downloaded = self.igset_downloaded.swap(false, Ordering::SeqCst);
+        if !(igsets_changed || ignores_changed || downloaded) {
             return;
         }
         match self.rebuild_ignores() {
@@ -376,7 +382,21 @@ impl Crawl {
             }
         };
         for name in igset_names {
-            match patterns_for_ignore_set(&name) {
+            let patterns = if is_http_url(&name) {
+                match std::fs::read_to_string(saved_igset(self.dir(), &name)) {
+                    Ok(t) => Ok(crate::ignores::pattern_lines(&t)
+                        .map(String::from)
+                        .collect()),
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                        self.download_igset(name);
+                        continue;
+                    }
+                    Err(e) => Err(e.to_string()),
+                }
+            } else {
+                patterns_for_ignore_set(&name)
+            };
+            match patterns {
                 Ok(patterns) => {
                     for p in patterns.iter().filter(|p| include_ignore_line(p)) {
                         ignores.extend(expand_pattern(p, &netlocs));
@@ -403,6 +423,30 @@ impl Crawl {
             print_to_terminal(&format!("\t{ig}"));
         }
         Ok(combined)
+    }
+
+    /// Download an ignore set whose URL was added to DIR/igsets during the
+    /// crawl, without holding the crawl up. It applies from the first URL
+    /// after the download.
+    fn download_igset(&self, url: String) {
+        if !self.igset_downloads.lock().unwrap().insert(url.clone()) {
+            return; // Already on its way.
+        }
+        let dir = self.dir().to_path_buf();
+        let downloads = self.igset_downloads.clone();
+        let downloaded = self.igset_downloaded.clone();
+        tokio::spawn(async move {
+            let result = match fetch_igset(&url).await {
+                Ok(text) => save_igset(&dir, &url, &text)
+                    .map_err(|e| format!("cannot save the ignore set from {url}: {e}")),
+                Err(e) => Err(e),
+            };
+            downloads.lock().unwrap().remove(&url);
+            match result {
+                Ok(()) => downloaded.store(true, Ordering::SeqCst),
+                Err(e) => log::error!("Skipping an ignore set: {e}"),
+            }
+        });
     }
 
     fn update_igoff(&self) {
@@ -1260,6 +1304,8 @@ async fn run_crawl_inner(cfg: CrawlConfig) -> anyhow::Result<i32> {
             &dir,
             "skipped_max_content_length",
         ))?),
+        igset_downloads: Arc::default(),
+        igset_downloaded: Arc::default(),
         stopping: AtomicBool::new(false),
         errors: ErrorCounts::default(),
         temp_dir: dir.join("temp"),

@@ -1,7 +1,7 @@
 // Run with: node --test tests/js/
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { buildArgs, commandLine, iaArgs, shellQuote, splitUrls, uploadArgs } from "../../assets/gui/args.js";
+import { buildArgs, commandLine, iaArgs, shellQuote, splitIgsetUrls, splitUrls, uploadArgs } from "../../assets/gui/args.js";
 
 describe("buildArgs", () => {
   test("fields left at grab-site's defaults add no options", () => {
@@ -40,6 +40,19 @@ describe("buildArgs", () => {
       "--1",
       "--no-video",
     ]);
+  });
+});
+
+describe("ignore sets from URLs", () => {
+  test("are added to the checked ones, however they are separated", () => {
+    const { options } = buildArgs({
+      igsets: ["forums"],
+      igsetUrls: "https://e.com/a.txt\n https://e.com/b.txt, http://f.com/c,d.txt,https://g.com/ ",
+    });
+    assert.deepEqual(options, [
+      "--igsets=forums,https://e.com/a.txt,https://e.com/b.txt,http://f.com/c%2Cd.txt,https://g.com/",
+    ]);
+    assert.deepEqual(splitIgsetUrls(undefined), []);
   });
 });
 

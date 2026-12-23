@@ -297,6 +297,25 @@ Options that are not stored in `DIR` (`--level`, `--page-requisites-level`,
 repeated if you used non-default values.  Crawls started before `--resume`
 existed can be resumed too, as long as `DIR` still has its `wpull.db` and a `.cdx` file.
 
+### Ignore sets from URLs
+
+Besides the names of the [included ignore sets](ignore_sets), `--igsets` takes
+`http://` and `https://` URLs of text files, such as a list you share between
+crawls:
+
+```
+grab-site --igsets=forums,https://example.com/my-ignores.txt https://example.net/
+```
+
+The file has one [regular expression](https://docs.rs/regex/latest/regex/#syntax)
+per line, like the [included ones](ignore_sets/forums); blank lines and lines
+that start with `#` are skipped.  Link to the raw text, not to a web page that
+shows it (on GitHub, use the "Raw" link).  Write a comma inside a URL as `%2C`.
+
+The file is downloaded once, before the crawl begins, and kept in
+`DIR/igsets_from_urls/`, which `--resume` uses.  For a local file, use
+`--import-ignores`.
+
 ### Warnings
 
 If you pay no attention to your crawls, a crawl may head down some infinite bot
@@ -663,7 +682,8 @@ Changing ignores during the crawl
 While the crawl is running, you can edit `DIR/ignores` and `DIR/igsets`; the
 changes will be applied within a few seconds.
 
-`DIR/igsets` is a comma-separated list of ignore sets to use.
+`DIR/igsets` is a comma-separated list of ignore sets to use: names, or
+[URLs of text files](#ignore-sets-from-urls).
 
 `DIR/ignores` is a newline-separated list of [regular expressions](https://docs.rs/regex/latest/regex/#syntax)
 to use in addition to the ignore sets.  Lookaround and backreferences work too.

@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::{StatusCode, header};
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use futures_util::{SinkExt, StreamExt};
 
 const GRAB_SITE: &str = env!("CARGO_BIN_EXE_grab-site");
@@ -69,6 +69,12 @@ async fn site(State(hits): State<Hits>, req: Request) -> Response {
                 .body(Body::from(gz.finish().unwrap()))
                 .unwrap()
         }
+        "/ignores.txt" => "# Comment\r\n^http://{any_start_netloc}/many/\r\n".into_response(),
+        "/to-ignores" => Response::builder()
+            .status(302)
+            .header(header::LOCATION, "/ignores.txt")
+            .body(Body::empty())
+            .unwrap(),
         "/err500" => Response::builder()
             .status(500)
             .body(Body::from("oops"))
@@ -500,6 +506,107 @@ fn stop_file_then_resume_finishes_the_crawl() {
         std::fs::read_to_string(dir.join("concurrency")).unwrap(),
         "1"
     );
+}
+
+/// The one ignore set a crawl directory has downloaded.
+fn saved_igset(dir: &Path) -> PathBuf {
+    let mut files = std::fs::read_dir(dir.join("igsets_from_urls")).unwrap();
+    let path = files.next().unwrap().unwrap().path();
+    assert!(files.next().is_none());
+    path
+}
+
+#[test]
+fn igsets_from_urls() {
+    let (lists, list_hits) = start_site(0);
+    let (site, hits) = start_site(30);
+    let work = tempfile::tempdir().unwrap();
+    let port = free_port();
+    let dir = work.path().join("d");
+
+    // Bad ones fail before DIR is created.
+    for (path, error) in [
+        ("missing.txt", "HTTP status 404"),
+        ("page2.html", "it is a web page"),
+    ] {
+        let url = format!("--igsets=forums,{lists}{path}");
+        let out = run(GRAB_SITE, &[&url, "--dir=d", &site], work.path(), port);
+        assert_eq!(out.code, 1, "{}{}", out.stdout, out.stderr);
+        assert!(out.stderr.contains(error), "{}", out.stderr);
+        assert!(!dir.exists());
+    }
+
+    // Used together with a shipped one; the start URL is never ignored.
+    let start = format!("{site}many/0");
+    let igsets = format!("--igsets=forums,{lists}to-ignores");
+    let args = ["--igon", "--no-sitemaps", "--dir=d", &igsets];
+    let out = run(
+        GRAB_SITE,
+        &[&args[..], &[&start]].concat(),
+        work.path(),
+        port,
+    );
+    assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
+    let netloc = site.trim_start_matches("http://").trim_end_matches('/');
+    let ignored = format!(
+        "IGNOR {site}many/1\n   by ^http://{}/many/",
+        netloc.replace('.', r"\.")
+    );
+    assert!(
+        out.stdout.contains(&ignored),
+        "{}{}",
+        out.stdout,
+        out.stderr
+    );
+    assert_eq!(hits.lock().unwrap().len(), 1);
+    assert_eq!(
+        std::fs::read_to_string(dir.join("igsets")).unwrap(),
+        format!("global,forums,{lists}to-ignores")
+    );
+    assert!(
+        std::fs::read_to_string(saved_igset(&dir))
+            .unwrap()
+            .contains("/many/")
+    );
+
+    // Resuming uses the copy, also when the option is repeated as the GUI does.
+    let before = list_hits.lock().unwrap()["/ignores.txt"];
+    let out = run(
+        GRAB_SITE,
+        &[&args[..], &["--resume"]].concat(),
+        work.path(),
+        port,
+    );
+    assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
+    assert_eq!(list_hits.lock().unwrap()["/ignores.txt"], before);
+}
+
+#[test]
+fn igset_url_added_during_the_crawl() {
+    let (lists, _) = start_site(0);
+    let (site, hits) = start_site(1000);
+    let work = tempfile::tempdir().unwrap();
+    let dir = work.path().join("d");
+    let mut child = Command::new(GRAB_SITE)
+        .args(["--concurrency=1", "--delay=50", "--no-sitemaps", "--dir=d"])
+        .arg(format!("{site}many/0"))
+        .current_dir(work.path())
+        .env("GRAB_SITE_PORT", free_port().to_string())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    wait_for("some progress", || hits.lock().unwrap().len() >= 3);
+    std::fs::write(dir.join("igsets"), format!("global,{lists}ignores.txt")).unwrap();
+    // The next page is ignored, which leaves nothing to crawl.
+    let mut status = None;
+    wait_for("the crawl to end", || {
+        status = child.try_wait().unwrap();
+        status.is_some()
+    });
+    assert_eq!(status.unwrap().code(), Some(0));
+    assert!(hits.lock().unwrap().len() < 900);
+    assert!(saved_igset(&dir).is_file());
 }
 
 #[test]

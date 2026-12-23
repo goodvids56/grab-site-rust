@@ -52,6 +52,8 @@ pub struct Args {
     pub no_offsite_links: bool,
 
     /// Comma-separated list of ignore sets to use in addition to "global".
+    /// Each is the name of an included set or the http(s):// URL of a text
+    /// file with one regular expression per line.
     #[arg(long, value_name = "LIST", default_value = "")]
     pub igsets: String,
 

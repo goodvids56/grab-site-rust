@@ -160,6 +160,10 @@ fieldset.checks {
 	}
 }
 
+.checks > .wide {
+	grid-column: 1 / -1;
+}
+
 .igsets {
 	display: flex;
 	flex-wrap: wrap;

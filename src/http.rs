@@ -737,6 +737,51 @@ impl ServerCertVerifier for NoVerify {
     }
 }
 
+/// Download a small file, such as an --input-file, into memory, following
+/// redirects.
+pub async fn download(url: &str) -> Result<Vec<u8>, String> {
+    let fail = |e: &dyn std::fmt::Display| format!("Cannot download {url}: {e}");
+    let timeout = Duration::from_secs(60);
+    let client = HttpClient::new(HttpOptions {
+        read_timeout: timeout,
+        connect_timeout: timeout,
+        dns_timeout: timeout,
+        inet4_only: false,
+    });
+    let headers = vec![(
+        "User-Agent".to_string(),
+        format!("grab-site/{}", crate::VERSION),
+    )];
+    let mut current = Url::parse(url).map_err(|e| fail(&e))?;
+    for _ in 0..10 {
+        let ex = client
+            .send(&current, &headers)
+            .await
+            .map_err(|e| fail(&e))?;
+        let status = ex.head.status;
+        let location = ex.head.header("location").map(String::from);
+        let tmp = tempfile::tempfile().map_err(|e| fail(&e))?;
+        let mut sink = BodySink::new(tmp, Some(usize::MAX));
+        client
+            .read_body(ex, &mut sink)
+            .await
+            .map_err(|e| fail(&e))?;
+        if (300..400).contains(&status) {
+            if let Some(loc) = location {
+                current = current
+                    .join(&loc)
+                    .map_err(|e| fail(&format!("bad redirect from {current}: {e}")))?;
+                continue;
+            }
+        }
+        if !(200..300).contains(&status) {
+            return Err(fail(&format!("HTTP status {status}")));
+        }
+        return Ok(sink.kept.unwrap_or_default());
+    }
+    Err(fail(&"too many redirects"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
