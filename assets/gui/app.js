@@ -116,7 +116,7 @@ form.addEventListener("submit", async (event) => {
 		form.elements.urls.value = "";
 		form.elements.inputFile.value = "";
 		updatePreview();
-		await poll();
+		await pollNow();
 		// On a phone, the crawls are far below the form.
 		if (matchMedia("(width < 700px)").matches) {
 			cards.get(n)?.el.scrollIntoView();
@@ -142,7 +142,7 @@ $("resume-crawl").addEventListener("submit", async (event) => {
 	try {
 		await api("POST", "/api/start", { options, urls: [], extra: f.elements.extra.value });
 		showError($("resume-error"), "");
-		await poll();
+		await pollNow();
 	} catch (e) {
 		showError($("resume-error"), e.message);
 	}
@@ -345,7 +345,7 @@ async function act(card, action, button) {
 			await api("POST", `/api/jobs/${n}/${action}`);
 		}
 		showError(errorEl, "");
-		await poll();
+		await pollNow();
 	} catch (e) {
 		showError(errorEl, e.message);
 	} finally {
@@ -416,13 +416,25 @@ async function loadLog(card) {
 	}
 }
 
-let polling = false;
+/** The refresh that is under way, if any. */
+let polling = null;
 
-async function poll() {
-	if (polling) {
-		return;
-	}
-	polling = true;
+/** Refresh the crawls, unless that is under way already. */
+function poll() {
+	polling ??= refresh().finally(() => {
+		polling = null;
+	});
+	return polling;
+}
+
+/** Refresh the crawls so that they show what was just done. */
+async function pollNow() {
+	// A refresh that is under way may have asked before that.
+	await polling;
+	await poll();
+}
+
+async function refresh() {
 	try {
 		const { jobs } = await api("GET", "/api/jobs");
 		showBanner("");
@@ -450,8 +462,6 @@ async function poll() {
 		$("num-jobs").textContent = `${crawls} ${crawls === 1 ? "crawl" : "crawls"}`;
 	} catch (e) {
 		showBanner(e.message);
-	} finally {
-		polling = false;
 	}
 }
 
