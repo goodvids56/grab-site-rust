@@ -103,6 +103,28 @@ type_text() {
 	adb shell input text "'${1// /%s}'"
 }
 
+# Total and idle CPU time of the device since it started.
+cpu_times() {
+	adb shell cat /proc/stat | awk '$1 == "cpu" { print $2 + $3 + $4 + $5 + $6 + $7 + $8 + $9, $5 + $6 }'
+}
+
+# An emulator is busy for a while after it says it has booted, and Android says
+# that an app started then isn't responding, however quick the app is.
+wait_until_idle() {
+	local end=$((SECONDS + timeout)) total idle total_before idle_before percent
+	read -r total_before idle_before < <(cpu_times)
+	while [ $SECONDS -lt $end ]; do
+		sleep 5
+		read -r total idle < <(cpu_times)
+		percent=$((100 * (idle - idle_before) / (total - total_before)))
+		echo "the device is $percent% idle"
+		[ $percent -lt 60 ] || return 0
+		total_before=$total
+		idle_before=$idle
+	done
+	echo "the device is still busy after $timeout seconds: testing anyway" >&2
+}
+
 in_app() {
 	adb shell run-as "$app" "$@"
 }
@@ -110,6 +132,7 @@ in_app() {
 adb uninstall "$app" > /dev/null 2>&1 || true
 adb logcat -c || true
 adb install -g "$apk"
+wait_until_idle
 adb shell am start -W -n "$app/.MainActivity"
 
 wait_for '^New crawl$'
