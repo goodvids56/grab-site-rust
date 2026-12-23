@@ -38,11 +38,9 @@ fail() {
 	exit 1
 }
 
-# Print the center of the first thing on the screen whose text, description or
+# Print the center of the first thing in screen.xml whose text, description or
 # resource id matches a regular expression.
-find_on_screen() {
-	adb shell uiautomator dump /data/local/tmp/screen.xml > /dev/null 2>&1 || return 1
-	adb exec-out cat /data/local/tmp/screen.xml > "$out/screen.xml"
+find_in_dump() {
 	python3 - "$out/screen.xml" "$1" <<-'PY'
 		import re, sys
 		import xml.etree.ElementTree as ET
@@ -54,6 +52,22 @@ find_on_screen() {
 		            sys.exit()
 		sys.exit(1)
 	PY
+}
+
+# The same for what is on the screen now.
+find_on_screen() {
+	adb shell uiautomator dump /data/local/tmp/screen.xml > /dev/null 2>&1 || return 1
+	adb exec-out cat /data/local/tmp/screen.xml > "$out/screen.xml"
+	# Android's own System UI can be too slow just after an emulator starts,
+	# and the dialog about it covers the app. Other apps' dialogs, such as
+	# this app's, are left to fail the test.
+	if find_in_dump "^System UI isn't responding" > /dev/null; then
+		echo "System UI isn't responding: waiting for it" >&2
+		# shellcheck disable=SC2046 # Two numbers.
+		adb shell input tap $(find_in_dump ':id/aerr_wait$')
+		return 1
+	fi
+	find_in_dump "$1"
 }
 
 wait_for() {
@@ -191,5 +205,8 @@ done
 [ "$(finished)" = $((before + 1)) ] || fail "the crawl did not finish properly"
 if adb logcat -d -b crash | grep -A5 "$app"; then
 	fail "the app crashed"
+fi
+if adb logcat -d | grep "ANR in $app"; then
+	fail "the app stopped responding"
 fi
 echo "OK"
