@@ -1464,7 +1464,7 @@ fn gui_starts_stops_and_resumes_crawls() {
     gui.api(
         "POST",
         &format!("/api/jobs/{n}/controls"),
-        Some(serde_json::json!({"ignores": "/changed/"})),
+        Some(serde_json::json!({"ignores": "/changed/", "delay": "20", "concurrency": "3"})),
     );
 
     let resumed = gui.api("POST", &format!("/api/jobs/{n}/resume"), None)["n"]
@@ -1475,7 +1475,13 @@ fn gui_starts_stops_and_resumes_crawls() {
     assert!(job["command"].as_str().unwrap().contains("--resume"));
     assert!(gui.log_text(resumed).contains("Resuming crawl"));
     assert_eq!(dump(&dir.join("wpull.db"), "done").len(), 31);
-    assert_eq!(ignores(), "/changed/\n", "resuming keeps the changes");
+    // Resuming keeps the changes.
+    assert_eq!(ignores(), "/changed/\n");
+    assert_eq!(std::fs::read_to_string(dir.join("delay")).unwrap(), "20");
+    assert_eq!(
+        std::fs::read_to_string(dir.join("concurrency")).unwrap(),
+        "3"
+    );
 }
 
 /// The names of the files PUT to the fake archive.org.

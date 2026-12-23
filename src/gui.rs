@@ -43,18 +43,30 @@ pub const LOG_LINES: usize = 2000;
 /// Longest output line kept, in characters; the rest of a longer line is cut.
 const MAX_LINE_CHARS: usize = 8192;
 
-/// Options that name what a crawl crawls and where. Resuming a crawl takes
-/// them from its directory, so they are left out of its command line. So are
-/// the first ignores: repeating them would undo changes made on the page.
+/// Options that resuming a crawl takes from its directory, so they are left
+/// out of its command line: what it crawls and where, and the settings kept in
+/// control files. Repeating those would undo changes made during the crawl.
 const NOT_FOR_RESUME: &[&str] = &[
     "start_url",
     "input_file",
-    "import_ignores",
-    "ignore",
     "id",
     "dir",
     "resume",
     "upload_only",
+    // Control files; the same options as in cli::Explicit.
+    "concurrency",
+    "concurrent",
+    "delay",
+    "max_content_length",
+    "igsets",
+    "ignore_sets",
+    "no_global_igset",
+    "video",
+    "no_video",
+    "igon",
+    "igoff",
+    "import_ignores",
+    "ignore",
 ];
 
 /// A crawl to start: the arguments for grab-site (after the program name),
@@ -156,8 +168,8 @@ pub fn prepare(
 }
 
 /// The command line that resumes a crawl started with `argv` in `dir`: the
-/// same options, without the start URLs, --input-file, --import-ignores,
-/// --ignore, --id and --dir, which --resume reads from the directory.
+/// same options, without the start URLs and the options that --resume reads
+/// from the directory.
 pub fn resume_argv(argv: &[String], dir: &Path) -> Vec<String> {
     let cmd = Args::command();
     let mut out = Vec::new();
@@ -1292,6 +1304,16 @@ mod tests {
             "--dir",
             "old",
             "--1",
+            "--delay=5",
+            "--concurrent=4",
+            "--igsets=forums",
+            "--ignore-sets=blogs",
+            "--no-global-igset",
+            "--video",
+            "--no-video",
+            "--igoff",
+            "--ua",
+            "me",
             "--wpull-args=--tries=2",
             "http://e.com/",
             "--",
@@ -1300,19 +1322,21 @@ mod tests {
         assert_eq!(
             resume_argv(&argv, Path::new("/work/old")),
             s(&[
-                "--concurrency",
-                "3",
-                "--max-content-length",
-                "-1",
                 "--1",
+                "--ua",
+                "me",
                 "--wpull-args=--tries=2",
                 "--resume",
                 "--dir=/work/old",
             ])
         );
-        let resumed = resume_argv(&s(&["--resume", "--dir=/a", "--igon"]), Path::new("/a"));
-        assert_eq!(resumed, s(&["--igon", "--resume", "--dir=/a"]));
+        let resumed = resume_argv(&s(&["--resume", "--dir=/a", "--1"]), Path::new("/a"));
+        assert_eq!(resumed, s(&["--1", "--resume", "--dir=/a"]));
         assert!(parse(&resumed).is_ok());
+        let cmd = Args::command();
+        for id in NOT_FOR_RESUME {
+            assert!(cmd.get_arguments().any(|a| a.get_id() == id), "{id}");
+        }
     }
 
     #[test]
@@ -1348,11 +1372,8 @@ mod tests {
         }
         // Resuming leaves --upload-only out.
         assert_eq!(
-            resume_argv(
-                &s(&["--upload-only", "--dir=/c", "--igon"]),
-                Path::new("/c")
-            ),
-            s(&["--igon", "--resume", "--dir=/c"])
+            resume_argv(&s(&["--upload-only", "--dir=/c", "--1"]), Path::new("/c")),
+            s(&["--1", "--resume", "--dir=/c"])
         );
     }
 
